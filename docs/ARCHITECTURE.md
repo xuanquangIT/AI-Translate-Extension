@@ -27,6 +27,7 @@ For the Safari macOS preview, `scripts/lib/source-files.mjs` derives a fixture-o
 
 The optional `scripts/safari/` harness serves a synthetic site and mock provider (`fixture.mjs`).
 `scripts/local-mt/bench-lib.mjs` validates optional authenticated benchmark requests and metrics.
+`scripts/local-mt/agent-files.mjs` handles private atomic LaunchAgent plist snapshots and replacements.
 `scripts/local-mt/launcher.mjs` resolves the local llama-server binary and builds CUDA or Metal startup arguments.
 `scripts/local-mt/start-macos.mjs` runs the optional on-demand bridge and watches the Safari process.
 `scripts/local-mt/lifecycle.mjs` owns the translation queue, single child slot, cancellation and idle timer.

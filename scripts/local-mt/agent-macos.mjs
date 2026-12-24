@@ -6,7 +6,6 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  readFileSync,
   renameSync,
   statSync,
   writeFileSync,
@@ -17,6 +16,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import net from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
+import { readAgentPlist, writeAgentPlist } from './agent-files.mjs';
 
 const label = 'com.lingoflux.local-mt';
 const action = process.argv[2] || 'status';
@@ -50,9 +50,10 @@ const job = () => {
 };
 const validOwned = (s) =>
   s.includes('<string>' + label + '</string>') && s.includes(xml(path.join(releases, ''))) && s.includes(xml(sip));
-function assertOwned() {
-  if (existsSync(installed))
-    assert(validOwned(readFileSync(installed, 'utf8')), 'Existing LaunchAgent is not managed by this project.');
+function readOwned() {
+  const prior = readAgentPlist(installed);
+  if (prior !== null) assert(validOwned(prior), 'Existing LaunchAgent is not managed by this project.');
+  return prior;
 }
 function prepare() {
   assert(process.platform === 'darwin' && process.arch === 'arm64', 'Apple Silicon macOS only.');
@@ -96,9 +97,9 @@ function prepare() {
     xml(path.join(logs, 'stderr.log')) +
     '</string>\n</dict></plist>\n';
   const prepared = path.join(agentDir, label + '.plist');
-  writeFileSync(prepared, plist, { mode: 0o600 });
+  writeAgentPlist(prepared, plist);
   execFileSync('/usr/bin/plutil', ['-lint', prepared], { stdio: 'inherit' });
-  return { prepared, release };
+  return { prepared, release, plist };
 }
 async function portInUse() {
   return new Promise((resolve) => {
@@ -128,35 +129,43 @@ if (action === 'prepare') {
   const r = prepare();
   console.log('Prepared without registering:', r.release, r.prepared);
 } else if (action === 'install') {
-  assertOwned();
+  const prior = readOwned();
   const r = prepare();
-  const prior = existsSync(installed) ? readFileSync(installed, 'utf8') : null;
   const wasRunning = Boolean(job());
+  mkdirSync(installDir, { recursive: true });
   if (wasRunning) {
     assert(prior, 'Unexpected unmanaged running service.');
     launchctl('bootout', service);
   } else assert(!(await portInUse()), 'Port 37813 is already in use. Stop the existing helper first.');
-  mkdirSync(installDir, { recursive: true });
+  let replaced = false;
   try {
     for (let i = 0; i < 15 && (await portInUse()); i++) await delay(200);
     assert(!(await portInUse()), 'Port 37813 did not become free.');
-    cpSync(r.prepared, installed);
+    assert(readAgentPlist(installed) === prior, 'LaunchAgent changed before installation; leaving it untouched.');
+    writeAgentPlist(installed, r.plist);
+    replaced = true;
     launchctl('bootstrap', domain, installed);
     labelStatus();
   } catch (error) {
-    if (prior) {
-      writeFileSync(installed, prior);
-      if (wasRunning) launchctl('bootstrap', domain, installed);
-    } else if (existsSync(installed)) rmSync(installed);
+    if (replaced) {
+      // Restore only the candidate this invocation installed. Never write through a symlink.
+      assert(readAgentPlist(installed) === r.plist, 'LaunchAgent changed during installation; leaving it untouched.');
+      if (prior !== null) writeAgentPlist(installed, prior);
+      else rmSync(installed, { force: true });
+    }
+    if (wasRunning && readAgentPlist(installed) === prior) launchctl('bootstrap', domain, installed);
     throw error;
   }
 } else if (action === 'status') labelStatus();
 else if (action === 'stop' || action === 'remove') {
-  assertOwned();
+  const prior = readOwned();
   if (job()) {
-    assert(existsSync(installed), 'Unexpected unmanaged running service.');
+    assert(prior !== null, 'Unexpected unmanaged running service.');
     launchctl('bootout', service);
   }
-  if (action === 'remove' && existsSync(installed)) rmSync(installed);
+  if (action === 'remove' && prior !== null) {
+    assert(readAgentPlist(installed) === prior, 'LaunchAgent changed before removal; leaving it untouched.');
+    rmSync(installed, { force: true });
+  }
   console.log('Stopped; local models, policy and releases retained.');
 } else throw new Error('Usage: node scripts/local-mt/agent-macos.mjs prepare|install|status|stop|remove');

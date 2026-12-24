@@ -20,6 +20,7 @@ All notable changes to LingoFlux Translator will be documented in this file.
 - Local GPU translation can load Index-Translate 2B next to or instead of Gemma 4 E2B: pick it in the tray's Model menu or with `--models gemma|index|all`; the bridge lists every loaded model and routes each request by its model id.
 
 ### Fixed
+- macOS helper installer reads owned regular plists without following symlinks and replaces or restores them atomically.
 - Disabling one Safari website no longer clears the page-translation jobs of other enabled websites.
 - Local MT throughput benchmarks use the authenticated bridge by default and reject failed upstream responses.
 - Managed Local MT servers require a fresh bearer credential for model requests.
