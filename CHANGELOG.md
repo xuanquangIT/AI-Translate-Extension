@@ -4,6 +4,8 @@ All notable changes to LingoFlux Translator will be documented in this file.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-24
+
 ### Added
 - Safari Local MT settings show model status, save an idle policy, and release model memory from Settings or the popup.
 - Optional macOS Local MT helper loads the selected model on demand, unloads on Safari exit or after 90 idle minutes, and exposes a manual unload endpoint.

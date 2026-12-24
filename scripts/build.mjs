@@ -2,6 +2,7 @@
  * Builds the unpacked extension into dist/ (a verbatim copy of src/) and, with
  * --zip, a release archive lingoflux-v<version>.zip at the repository root.
  * --safari builds an unpacked localhost preview in dist-safari/.
+ * --safari-interactive --zip builds a distinct unsigned Safari preview resources archive.
  * src/ needs no compilation: it is plain MV3 JavaScript.
  */
 
@@ -40,7 +41,7 @@ function copySource() {
 async function createZip() {
   const { ZipArchive } = await import('archiver');
   const { version } = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
-  const zipName = `lingoflux-v${version}.zip`;
+  const zipName = interactive ? `lingoflux-safari-preview-v${version}.zip` : `lingoflux-v${version}.zip`;
   const output = createWriteStream(path.join(root, zipName));
   const archive = new ZipArchive({ zlib: { level: 9 } });
 
@@ -58,7 +59,8 @@ async function createZip() {
 
 async function build() {
   if (!existsSync(path.join(srcDir, 'manifest.json'))) throw new Error('src/manifest.json not found.');
-  if (safari && process.argv.includes('--zip')) throw new Error('Safari preview is unpacked only.');
+  if (safari && process.argv.includes('--zip') && (!interactive || local))
+    throw new Error('Only the interactive Safari preview can be archived for distribution.');
   const origins = (flag) =>
     process.argv.filter((arg) => arg.startsWith(flag + '=')).map((arg) => arg.slice(flag.length + 1));
   const manifest = interactive
