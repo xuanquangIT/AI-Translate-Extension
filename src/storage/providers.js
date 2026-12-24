@@ -1,3 +1,4 @@
+import { durable } from './durable.js';
 /** Provider profile CRUD. Profiles are the only credential source used by the runtime. */
 
 import { clearSessionModelSelection, loadSettings } from './settings.js';
@@ -21,7 +22,7 @@ async function pruneUnselectableModels(provider, providers) {
     favoriteModels = [],
     model,
     modelProvider
-  } = await chrome.storage.local.get(['favoriteModels', 'model', 'modelProvider']);
+  } = await durable().get(['favoriteModels', 'model', 'modelProvider']);
   const keep = (key) => {
     const favorite = parseFavoriteModelKey(key);
     return favorite?.providerId !== provider.id || isModelSelectable(provider, favorite.model);
@@ -38,7 +39,7 @@ async function pruneUnselectableModels(provider, providers) {
     patch.model = selection.model;
     patch.modelProvider = selection.modelProvider;
   }
-  if (Object.keys(patch).length) await chrome.storage.local.set(patch);
+  if (Object.keys(patch).length) await durable().set(patch);
 
   const { sessionModel, sessionModelProvider } = await chrome.storage.session.get([
     'sessionModel',
@@ -69,12 +70,14 @@ export async function saveProvider(input) {
   });
 
   if (!candidate.baseUrl) throw new Error('Provider base URL is required.');
+  if (existing && !input.apiKey && (candidate.baseUrl !== existing.baseUrl || candidate.apiType !== existing.apiType))
+    throw new Error('Re-enter the API key when changing the endpoint or API type.');
   if (!candidate.apiKey) throw new Error('Provider API key is required.');
 
   const next = existing
     ? providers.map((provider) => (provider.id === candidate.id ? candidate : provider))
     : [...providers, candidate];
-  await chrome.storage.local.set({ providers: next });
+  await durable().set({ providers: next });
   if (existing) await pruneUnselectableModels(candidate, next);
   return candidate;
 }
@@ -84,16 +87,16 @@ export async function removeProvider(id) {
   // already auto-select another provider and hide the stale stored selection.
   // The durable default and the session override are reset independently so
   // removing a session-only provider never overwrites the user's default.
-  const { modelProvider: storedDefault } = await chrome.storage.local.get(['modelProvider']);
+  const { modelProvider: storedDefault } = await durable().get(['modelProvider']);
   const { sessionModelProvider } = await chrome.storage.session.get(['sessionModelProvider']);
 
   const providers = await getProviders();
   const next = providers.filter((provider) => provider.id !== id);
-  await chrome.storage.local.set({ providers: next });
+  await durable().set({ providers: next });
 
   if (storedDefault === id) {
     const selection = pickAutoSelectedModel(next);
-    await chrome.storage.local.set({ model: selection.model, modelProvider: selection.modelProvider });
+    await durable().set({ model: selection.model, modelProvider: selection.modelProvider });
   }
   if (sessionModelProvider === id) await clearSessionModelSelection();
 }

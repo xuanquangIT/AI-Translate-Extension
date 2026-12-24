@@ -1,4 +1,7 @@
 dist/
+dist-safari/
+dist-safari-local/
+dist-safari-interactive/
 node_modules/
 coverage/
 package-lock.json

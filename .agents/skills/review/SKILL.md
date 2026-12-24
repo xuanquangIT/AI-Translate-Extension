@@ -5,7 +5,7 @@ description: Review a LingoFlux diff, branch, or pull request for correctness an
 
 # Review
 
-Read-only. Compare the change with `main` (`git diff main...HEAD` or the PR diff) and read only touched files plus
+Read-only. Compare the change with the current fetched base (`git diff origin/main...HEAD` or the PR diff) and read only touched files plus
 their direct callers.
 
 ## Checklist (from `docs/ARCHITECTURE.md` → Invariants)
@@ -22,7 +22,12 @@ their direct callers.
 7. **Secrets** — no API keys in logs, errors, cache keys, history, fixtures, or test names; no `.env` content.
 8. **Migrations** — idempotent, copy before delete, tested for fresh install and upgrade.
 9. **Tests** — behavior change has a test; bug fix has a regression test; no network.
-10. **Docs** — `ARCHITECTURE.md` / `CONTRACTS.md` / `CHANGELOG.md` updated where required.
+10. **Safari/local MT** (when touched) — strict sender/host checks, site-specific authorization and job invalidation,
+    reload and worker lifecycle, local-only authenticated upstream, one-model lifecycle, no secret leakage,
+    Chromium/Windows regressions. Distinguish real Safari, isolated WebKit, mock and real weight evidence.
+11. **Publish safety** — inspect the entire unpublished commit range for secrets, personal paths and accidental
+    artifacts; verify Git author/committer identity before a public push. Check CI/review and do not bypass rules.
+12. **Docs** — `ARCHITECTURE.md` / `CONTRACTS.md` / `CHANGELOG.md` updated where required.
 
 ## Output
 

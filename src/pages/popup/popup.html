@@ -31,11 +31,33 @@
             ><button id="btnFavorite" class="small-button" type="button">☆</button>
           </div></label
         >
+        <section id="localMt" class="local-mt" hidden>
+          <p class="status" role="status" data-status></p>
+          <button type="button" class="button secondary" data-release disabled>Release RAM now</button>
+        </section>
         <div class="placement" role="group" aria-label="Translation placement">
           <span>Placement</span>
           <div>
             <button class="mode-button" data-mode="badge" type="button">Badge</button
             ><button class="mode-button" data-mode="replace" type="button">Replace</button>
+          </div>
+        </div>
+        <div class="field-label" role="group" aria-label="Read aloud">
+          <span class="label-row"
+            >Read-aloud voice<span class="key-hint">select text, press <kbd>R</kbd></span></span
+          >
+          <div class="voice-row">
+            <select id="ttsVoice" aria-label="Read-aloud voice"></select
+            ><select id="ttsRate" aria-label="Read-aloud speed">
+              <option value="0.75">0.75×</option>
+              <option value="1">1×</option>
+              <option value="1.25">1.25×</option>
+              <option value="1.5">1.5×</option>
+              <option value="1.75">1.75×</option>
+              <option value="2">2×</option></select
+            ><button id="btnTestVoice" class="small-button" type="button" title="Test voice" aria-label="Test voice">
+              ▶
+            </button>
           </div>
         </div>
         <textarea id="directInput" rows="5" placeholder="Type or paste text to translate…"></textarea>
@@ -60,6 +82,7 @@
           </div>
           <div id="directOutputText" class="result-text"></div>
         </section>
+
         <p id="status" class="status" role="status" aria-live="polite"></p>
       </section>
       <section class="footer">

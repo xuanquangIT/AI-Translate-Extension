@@ -7,7 +7,7 @@
  * - If the provider asks to wait longer than LIMITS.RATE_LIMIT_MAX_WAIT_MS, or retries run out, the
  *   error is rethrown so `withFallback` can try another model.
  *
- * State is in memory: an MV3 worker restart simply starts with a clean slate.
+ * Queues are worker-local. Session deadlines survive a worker restart.
  */
 
 import { LIMITS } from '../shared/config.js';
@@ -74,6 +74,18 @@ export async function withRateLimit(
   } = {}
 ) {
   const state = stateFor(key);
+  const session = globalThis.chrome?.storage?.session;
+  const deadline = 'rateLimit_' + key;
+  if (session && !state.restored) {
+    state.restored = session
+      .get([deadline])
+      .then((values) => {
+        const until = values[deadline];
+        if (Number.isFinite(until)) state.blockedUntil = Math.max(state.blockedUntil, until);
+      })
+      .catch(() => {});
+  }
+  await state.restored;
   let attempt = 0;
   for (;;) {
     const wait = state.blockedUntil - clock.now();
@@ -96,6 +108,7 @@ export async function withRateLimit(
       if (!isRetryableError(error)) throw error;
       const delay = backoffDelay(attempt, error, random);
       state.blockedUntil = Math.max(state.blockedUntil, clock.now() + delay);
+      if (session) await session.set({ [deadline]: state.blockedUntil }).catch(() => {});
       if (attempt >= maxRetries || delay > maxWaitMs) {
         throw new RateLimitedError(`${error.message} (rate limited; retries exhausted)`, {
           retryAfterMs: delay,

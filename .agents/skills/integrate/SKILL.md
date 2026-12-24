@@ -9,17 +9,21 @@ Input from the Orchestrator: batch name, ordered task branches, base (`main` unl
 
 ## Steps
 
-1. Create `integration/<batch>` from the base in your own worktree.
+1. Create `integration/<batch>` from the current fetched base in your own clean repo-owned worktree. Preserve dirty checkouts.
 2. Merge task branches **in the given order** with `git merge --no-ff task/<id>-<slug>` (keeps each task visible for
    review; the final PR is squash-merged into `main` anyway).
 3. Conflicts:
    - Mechanical (imports, adjacent lines, list entries, docs tables) → resolve, keeping both intents.
    - Semantic (two tasks changed the same behavior differently) → stop; report `blocked` with the two branches, the
      file:line, and your recommended resolution.
-4. After all merges: `npm ci` if `package-lock.json` changed, then `npm run verify`.
+4. After all merges: reuse verified installed dev dependencies; `npm ci` only if needed and authorized by download constraints, then `npm run verify`.
 5. Failures caused by the combination (each branch passed alone) → fix only the integration seam (imports, registry
    entries, doc rows), commit as `fix(integration): …`. Anything bigger → report `failed` with the failing test names.
-6. Do not push, open a PR, or merge into `main` unless told to.
+6. If asked to open a PR and merge, follow [Git workflow](../../../docs/GIT_WORKFLOW.md): inspect public
+   history/identity, preserve local checkpoints, use a clean publication branch when needed, wait for CI and
+   resolve review findings. Verify the precise merged commit and target ref; no direct main push, force or admin
+   bypass. Do not delete a branch/worktree solely because a squash PR reports merged. Keep rollback refs and
+   stable build/model files; run the guarded cleanup dry run before any allowed cleanup. No tag or release.
 
 ## Report
 

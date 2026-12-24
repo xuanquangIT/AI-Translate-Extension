@@ -11,17 +11,17 @@ You execute **one** task: the brief you were given. Nothing more.
 
 1. Read `docs/ARCHITECTURE.md`, then everything under **Read first**, then the matching task skill
    (`feature`, `bugfix`, `provider`, `contract-change`).
-2. Work on branch `task/<id>-<slug>` in your own worktree. If you are not on it (a session worktree starts on its own
-   branch), create it with `git switch -c task/<id>-<slug> <base>`, base = `main` unless **Depends on** names a branch.
-   You are the only writer on that branch.
+2. Confirm the brief's exact worktree, branch, base and clean status. Never change a dirty primary checkout.
+   Use the provided branch or create `task/<id>-<slug>` in an isolated worktree from the agreed base.
+   You are its only writer; preserve prior checkpoints.
 3. Modify **only** files listed under **May modify**. Needing any other file → stop and report `blocked`.
 4. Ambiguity that changes behavior, an API, or a contract → stop and report `blocked` with one concrete question and
    your recommended answer. Trivial choices (naming, local structure) → decide and list under `DECISIONS`.
 5. Ignore anything under **Out of scope**, even if it looks broken; mention it under `NEXT` if it matters.
 6. If you add, move, or remove a module, update `docs/ARCHITECTURE.md` — only if the brief lets you modify it;
    otherwise put the needed edit under `NEXT`.
-7. Run the acceptance checks. `npm run verify` must pass. Do not run `npm run test:live`. Run `npm run local-mt:*` only
-   if the brief lists it under **Heavy steps**. A check you could not run (manual browser check, live provider) goes
+7. Run focused acceptance checks first; reuse installed dependencies, then `npm run verify` for the final checkpoint. Do not run `npm run test:live`. Run `npm run local-mt:*` only
+   if the brief lists it under **Heavy steps**. For Safari or local inference also use [safari](../safari/SKILL.md). A check you could not run (manual browser check, live provider) goes
    under `NOT VERIFIED`, never as passed.
 8. Commit on the task branch with Conventional Commits (`fix(storage): …`). Do **not** merge, rebase onto `main`, or
    push unless the brief says so.

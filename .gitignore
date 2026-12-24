@@ -3,6 +3,9 @@ node_modules/
 
 # Build outputs
 dist/
+dist-safari/
+dist-safari-local/
+dist-safari-interactive/
 coverage/
 *.zip
 *.zip.sha256
@@ -38,3 +41,7 @@ npm-debug.log*
 # Local MT runtime (llama.cpp binaries and model weights; see docs/LOCAL_MT.md)
 .local-mt/
 *.gguf
+
+# Repo-owned local worktrees and persistent unpacked builds
+/.worktrees/
+/.builds/

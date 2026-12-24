@@ -1,0 +1,7 @@
+document.querySelector('#directInput').value = 'Fresh request after permission removal';
+document.querySelector('#btnDirectTranslate').click();
+for (let i=0;i<80;i++) {
+  if (document.querySelector('#status').textContent.includes('configured provider website')) return true;
+  await new Promise(resolve=>setTimeout(resolve,50));
+}
+return document.querySelector('#status').textContent;

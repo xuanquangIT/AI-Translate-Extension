@@ -1,0 +1,31 @@
+if (matchMedia('(prefers-color-scheme: dark)').matches &&
+    getComputedStyle(document.querySelector('.section-heading h2')).color !== 'rgb(232, 239, 252)') return 'options dark heading contrast';
+const field = id => document.getElementById(id);
+const key = crypto.randomUUID();
+const send = (type, payload) => chrome.runtime.sendMessage({type, payload});
+field('btnNewProvider').click();
+field('providerName').value = 'Fixture';
+field('providerApiKey').value = key;
+field('providerBaseUrl').value = 'http://127.0.0.1:8766/v1';
+field('providerManualModels').value = 'stub';
+field('providerForm').requestSubmit();
+for (let i = 0; i < 50 && !field('providerForm').hidden; i++) {
+  await new Promise(resolve => setTimeout(resolve, 100));
+}
+const {providers} = await send('GET_PROVIDERS');
+if (!providers?.[0]?.hasApiKey || field('providerApiKey').value) return false;
+const edited = await send('SAVE_PROVIDER', {id: providers[0].id, name: 'Edited'});
+const local = await chrome.storage.local.get(null);
+const settings = await send('GET_SETTINGS');
+if (!edited.provider?.hasApiKey || local.providers || JSON.stringify([settings, providers, edited, local]).includes(key)) return false;
+const result = await send('TRANSLATE_TEXT', {text:'Sample', model:'stub', modelProvider:providers[0].id});
+if (!result.ok || result.translation !== 'Câu mẫu.') return false;
+const added = await send('SAVE_PROVIDER', {
+  name: 'Anthropic fixture', apiType: 'anthropic', baseUrl: 'http://127.0.0.1:8766/v1',
+  apiKey: key, manualModels: ['anthropic-stub'], enabledModels: ['stub']
+});
+if (!added.ok) return false;
+const catalog = await send('GET_PROVIDER_MODEL_OPTIONS', {providerId: added.provider.id, force: true});
+if (!catalog.models?.some(model => model.id === 'stub') || catalog.enabledModels?.[0] !== 'stub') return false;
+const anthropic = await send('TRANSLATE_TEXT', {text:'Another sample', model:'anthropic-stub', modelProvider: added.provider.id});
+return anthropic.translation === 'Câu mẫu.' && (await send('REMOVE_PROVIDER', {id: added.provider.id})).ok;

@@ -6,7 +6,9 @@ import { installChromeMock, resetChromeStorage } from '../helpers/chrome-mock.js
 import { jsonResponse, mockFetch, openAiChat } from '../helpers/fetch-mock.js';
 
 const chrome = installChromeMock();
-const { dispatchMessage, handlers } = await import('../../src/background/router.js');
+const { dispatchMessage: dispatch, handlers } = await import('../../src/background/router.js');
+const dispatchMessage = (message) =>
+  dispatch(message, { id: chrome.runtime.id, url: chrome.runtime.getURL('pages/options/options.html') });
 const { storageReady } = await import('../../src/background/storage-ready.js');
 const { translationCacheKey } = await import('../../src/background/translation-cache.js');
 const { resetRateLimiter } = await import('../../src/background/rate-limiter.js');
@@ -373,5 +375,64 @@ describe('provider model selection', () => {
       ok: false,
       error: 'Provider not found.'
     });
+  });
+});
+
+describe('content script refresh after install/update', () => {
+  test('injectIntoOpenTabs injects the current script into every open web tab', async () => {
+    const { injectIntoOpenTabs } = await import('../../src/background/tab-jobs.js');
+    const injected = [];
+    const originalQuery = chrome.tabs.query;
+    const originalExecute = chrome.scripting.executeScript;
+    let queried;
+    chrome.tabs.query = async (filter) => {
+      queried = filter;
+      return [{ id: 1 }, { id: 2 }, { id: undefined }];
+    };
+    chrome.scripting.executeScript = async ({ target, files }) => {
+      if (target.tabId === 2) throw new Error('Cannot access a chrome:// URL');
+      injected.push({ tabId: target.tabId, files });
+      return [];
+    };
+    try {
+      assert.equal(await injectIntoOpenTabs(), 3);
+      assert.deepEqual(queried.url, ['http://*/*', 'https://*/*', 'file:///*']);
+      assert.deepEqual(injected, [{ tabId: 1, files: ['content/content.js'] }]);
+    } finally {
+      chrome.tabs.query = originalQuery;
+      chrome.scripting.executeScript = originalExecute;
+    }
+  });
+});
+
+describe('content settings', () => {
+  test('GET_CONTENT_SETTINGS returns only the non-secret keys the page script needs', async () => {
+    resetChromeStorage(chrome, {
+      local: {
+        genericProviderMigrationVersion: 1,
+        providers: [provider('p1', ['m1'])],
+        enableSelection: false,
+        translationDisplayMode: 'replace',
+        ttsVoice: 'Google Tiếng Việt 2 (Natural)',
+        ttsRate: 1.25
+      }
+    });
+    const result = await dispatchMessage({ type: 'GET_CONTENT_SETTINGS' });
+    assert.deepEqual(result, {
+      ok: true,
+      settings: {
+        enableSelection: false,
+        translationDisplayMode: 'replace',
+        ttsVoice: 'Google Tiếng Việt 2 (Natural)',
+        ttsRate: 1.25
+      }
+    });
+    assert.doesNotMatch(JSON.stringify(result), /key-p1|providers/);
+  });
+
+  test('GET_CONTENT_SETTINGS falls back to defaults', async () => {
+    resetChromeStorage(chrome, { local: { genericProviderMigrationVersion: 1 } });
+    const { settings } = await dispatchMessage({ type: 'GET_CONTENT_SETTINGS' });
+    assert.deepEqual(settings, { enableSelection: true, translationDisplayMode: 'badge', ttsVoice: '', ttsRate: 1 });
   });
 });

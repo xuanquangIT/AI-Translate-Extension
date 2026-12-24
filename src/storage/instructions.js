@@ -1,3 +1,4 @@
+import { durable } from './durable.js';
 /** Reusable translation preferences: `{ id, name, text, enabled }[]` in local storage. */
 
 import { loadSettings } from './settings.js';
@@ -10,7 +11,7 @@ async function readInstructions() {
 }
 
 async function writeInstructions(instructions) {
-  await chrome.storage.local.set({ instructions });
+  await durable().set({ instructions });
 }
 
 export async function getInstructions() {

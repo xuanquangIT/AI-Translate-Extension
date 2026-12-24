@@ -1,6 +1,6 @@
 # LingoFlux Translator Privacy Policy
 
-Last updated: August 11, 2026
+Last updated: December 23, 2026
 
 This policy describes the data handling of the open-source LingoFlux Translator browser extension distributed from [this repository](https://github.com/xuanquangIT/AI-Translate-Extension). A browser-store listing must link to this exact policy or an equivalent published copy.
 
@@ -12,19 +12,30 @@ The provider is an independent third party. Its privacy policy, security practic
 
 ## Data stored in the browser
 
+Chromium requires trusted-context access to local storage. The Safari development preview uses extension-origin IndexedDB
+for the durable profile and imports recognized local data before removing the old copy. These stores are not encrypted by
+LingoFlux. Extension pages receive a key-presence flag. Changing the endpoint or API type requires entering the key again.
+Use only synthetic data with the Safari preview. Its worker accepts the mock endpoint on port 8766 and fixture content on
+port 8765 of HTTP 127.0.0.1, subject to site access. It also accepts the Local MT bridge on port 37813. Use the placeholder `local` with that bridge. The Safari local build requests website access only for the configured content-script hosts and API access only for the
+configured provider hosts. It checks Safari's current website grants and omits `activeTab`. The permissions table
+below describes Chromium. The interactive Safari target starts with no required website permissions. Options requests
+one scheme and hostname per explicit action. A separate website registration enables translation on the selected origin.
+Browser grants for IPv4 loopback cover all ports. Translation uses the enrolled site origin or saved provider URL.
+
 LingoFlux uses extension-local storage for:
 
 - Provider profiles, including profile name, API type, base URL, API key, enabled state, and manual model IDs.
-- Default source and target languages, selected model and provider, favorite models, display mode, and selection-tool setting.
+- Default source and target languages, selected model and provider, favorite models, display mode, selection-tool setting, and read-aloud voice and speed.
 - The custom system prompt and reusable translation preferences.
 - A local translation history of at most 50 entries. Each stored source and translation is truncated to 200 characters.
 - Migration metadata used to update older settings safely.
 
 LingoFlux uses browser-session storage for:
 
-- Temporary popup model and language choices.
+- Temporary popup and per-tab model and language choices.
 - Provider model catalogs and provider errors, cached for up to 10 minutes.
 - Translation results, cached for up to 30 minutes using a hash-derived key.
+- Per-provider cooldowns and two-minute interruption guards keyed by translation hashes. Expired markers are ignored and may remain until session cleanup.
 
 `chrome.storage.local` is browser-profile storage, not an encrypted secrets vault. People or software with access to the browser profile or device may be able to access it. Use a restricted provider key, rotate it if exposure is suspected, and do not configure credentials on an untrusted device.
 
@@ -48,6 +59,10 @@ Use HTTPS for any remote provider. LingoFlux permits user-defined endpoints, so 
 The extension runs a content script on webpages so the user can translate selections and requested page text. It reads eligible text only to provide those visible translation features. It does not include code that sends browsing history or page content to the LingoFlux maintainers.
 
 LingoFlux excludes password and form fields, code and preformatted blocks, hidden content, `notranslate` content, and its own injected interface from whole-page extraction. Page or selection text is sent to a configured provider only after a user starts a translation through the popup, keyboard action, floating action, or context menu.
+
+## Read aloud
+
+The `R` read-aloud shortcut uses the browser's own speech engine (`speechSynthesis`) and needs no extra permission. LingoFlux does not send the text anywhere itself. Local voices (for example Microsoft David, Zira, or An on Windows) run on the device; online voices (for example Microsoft "Online (Natural)" voices in Edge, or Google voices in Chrome) are synthesized by the browser vendor's service, which then receives the selected text under that vendor's terms. Choose a local voice for sensitive text.
 
 ## Browser permissions
 

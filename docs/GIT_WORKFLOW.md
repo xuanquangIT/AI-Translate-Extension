@@ -14,7 +14,8 @@ Trunk-based development with short-lived branches, squash merges, and a linear `
 | `integration/<batch>`                                   | Merge of a batch's task branches; becomes the PR to `main` | Until merged      |
 | `chore/release-vX.Y.Z`                                  | Version bump + changelog for a release                     | Until merged      |
 
-Slugs are lowercase kebab-case. Delete branches after merge (enable "Automatically delete head branches").
+Slugs are lowercase kebab-case. Clean up short-lived branches only after verifying the merge and retaining
+any required rollback refs. Do not change repository settings without the maintainer's authorization.
 Do not keep long-lived `backup*` branches on the remote; a tag (`archive/<name>`) preserves history more clearly.
 
 ## Commits
@@ -37,7 +38,20 @@ Examples: `fix(storage): reselect a model when the selected provider is removed`
 - Fill in the PR template: change surface, validation commands with results, manual browser coverage.
 - Required to merge: CI `verify` green on all Node versions, PR title check, dependency review, CodeQL, and
   resolved conversations. Code owner review applies once there is more than one maintainer.
-- Merge method: **squash only**. Keep PRs small; split by layer if a diff grows past ~400 changed lines.
+- Merge method: **squash only**. Prefer small PRs; use a clearly reviewed integration PR for an already-tested
+  multi-layer migration that needs atomic integration.
+- Fetch latest `origin/main`, check remote/branch and uncommitted changes, review the exact head and base, and
+  inspect unpublished history for secrets, personal paths, author/committer metadata, weights and artifacts.
+  For a public repository, use the owner's verified public/noreply identity for published commits. If existing local
+  checkpoints contain private metadata, preserve them locally and create a separate clean publication branch
+  with an equivalent tree from the current base; never rewrite or force-push the original branch.
+- Do not infer approval from passing checks. With an explicit merge request, record independent review findings
+  and fixes, wait for expected CI/CodeQL/checks, verify the final head SHA and squash merge without bypassing
+  protection. Check the PR merge state and the actual remote main SHA. If the PR author cannot approve their own
+  PR, record the real independent local review as a comment, not a fictitious GitHub approval.
+- A merge to main does not authorize release tags, publishing, or changing GitHub settings. Keep durable builds,
+  local runtime and rollback refs. A squash merge is not ancestry proof for a local worktree; verify equivalent
+  content before cleanup, run the guarded dry run and never use force on a dirty or unknown worktree.
 - Orchestrated batches open one PR from `integration/<batch>`; the description lists task ids and branches.
 
 ## Releases

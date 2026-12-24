@@ -1,0 +1,24 @@
+const field = id => document.getElementById(id);
+const shell = document.querySelector('.popup-shell');
+if (document.body.getBoundingClientRect().width !== 410 || shell.getBoundingClientRect().height !== 600 ||
+    shell.scrollHeight <= shell.clientHeight) return 'popup intrinsic size or scroll';
+if (matchMedia('(prefers-color-scheme: dark)').matches &&
+    (getComputedStyle(field('directInput')).backgroundColor !== 'rgb(37, 50, 74)' ||
+     getComputedStyle(document.querySelector('.placement')).color !== 'rgb(232, 239, 252)')) return 'popup dark contrast';
+const wait = async check => {
+  for (let i = 0; i < 80; i++) {
+    if (check()) return true;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  return false;
+};
+if (!await wait(() => field('model').value)) return 'no selected model';
+field('toLang').value = 'vi';
+field('toLang').dispatchEvent(new Event('change'));
+field('directInput').value = 'Popup sample';
+field('btnDirectTranslate').click();
+if (!await wait(() => field('directOutputText').textContent === 'Câu mẫu.')) return 'popup translation';
+field('btnHistory').click();
+if (!await wait(() => field('historyList').textContent.includes('Popup sample'))) return 'missing history';
+field('btnClearHistory').click();
+return await wait(() => !field('historyList').textContent.includes('Popup sample'));

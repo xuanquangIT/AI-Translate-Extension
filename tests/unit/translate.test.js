@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { LOCAL_MT_BASE_URL } from '../../src/shared/config.js';
+import { withFallback } from '../../src/background/model-resolution.js';
 import { translateBatchWithProvider, translateWithProvider } from '../../src/translation/translate.js';
 import { anthropicChat, mockFetch, openAiChat, testProvider } from '../helpers/fetch-mock.js';
 
@@ -72,12 +74,29 @@ test('batch: rejects an answered question inside any segment', async (t) => {
   );
 });
 
-test('HTTP errors include status and a truncated body, never the key', async (t) => {
-  mockFetch(t, () => ({ ok: false, status: 401, text: async () => 'x'.repeat(1000) }));
+test('HTTP errors include status but omit bodies and keys', async (t) => {
+  mockFetch(t, () => ({ ok: false, status: 401, text: async () => 'test-only'.repeat(1000) }));
   await assert.rejects(translateWithProvider({ ...base, provider: testProvider(), text: 'Hello' }), (error) => {
     assert.match(error.message, /failed \(401\)/);
     assert.equal(error.message.includes('test-only'), false);
     assert.ok(error.message.length < 400);
     return true;
   });
+});
+
+test('local unload produces a terminal error and a local primary never enters fallback', async (t) => {
+  const calls = mockFetch(t, () =>
+    Response.json({ error: { code: 'model_unloaded', message: 'untrusted' } }, { status: 409 })
+  );
+  const provider = testProvider({ baseUrl: LOCAL_MT_BASE_URL, apiKey: 'local' });
+  let attempts = 0;
+  await assert.rejects(
+    withFallback({ provider, model: base.model }, (candidate) => {
+      attempts++;
+      return translateWithProvider({ ...base, ...candidate, text: 'Hello.' });
+    }),
+    { message: 'Local model released. Start a new translation.', localMtStopped: true }
+  );
+  assert.equal(attempts, 1);
+  assert.equal(calls[0].options.headers.Authorization, undefined);
 });

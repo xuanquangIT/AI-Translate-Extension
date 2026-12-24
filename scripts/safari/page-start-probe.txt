@@ -1,0 +1,8 @@
+document.querySelector('#btnTranslatePage').click();
+for (let i=0;i<80;i++) {
+  const status = document.querySelector('#status').textContent;
+  if (status.includes('Translating visible')) return true;
+  if (status.includes('cannot access')) return status;
+  await new Promise(resolve=>setTimeout(resolve,50));
+}
+return document.querySelector('#status').textContent;

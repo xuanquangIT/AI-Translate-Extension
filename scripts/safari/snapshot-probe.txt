@@ -1,0 +1,9 @@
+document.querySelector('button[title="Remove translation"]')?.click();
+const sample = document.querySelector('#sample');
+sample.querySelector('strong').dataset.original = 'yes';
+const range = document.createRange();
+range.selectNodeContents(sample);
+getSelection().addRange(range);
+await new Promise(resolve => setTimeout(resolve, 100));
+getSelection().removeAllRanges();
+return true;

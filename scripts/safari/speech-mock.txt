@@ -1,0 +1,36 @@
+// Runs only in the copied WebKit test extension. No OS speech or audio capture.
+(() => {
+  let active;
+  let count = 0;
+  let canceled = 0;
+  const report = () => {
+    document.body.dataset.speech = JSON.stringify({
+      count, canceled, rate: active?.rate, lang: active?.lang, length: active?.text.length
+    });
+  };
+  Object.defineProperty(window, 'SpeechSynthesisUtterance', {
+    configurable: true,
+    value: class { constructor(text) { this.text = text; } }
+  });
+  Object.defineProperty(window, 'speechSynthesis', {
+    configurable: true,
+    value: {
+      getVoices: () => [{name: 'Sample local voice', lang:'vi-VN', localService:true}],
+      speak(utterance) {
+        active = utterance;
+        count++;
+        report();
+        active.onstart?.();
+      },
+      cancel() {
+        canceled++;
+        const previous = active;
+        active = null;
+        report();
+        previous?.onerror?.({error:'canceled'});
+      }
+    }
+  });
+  document.addEventListener('fixture-speech-end', () => active?.onend?.());
+  document.addEventListener('fixture-speech-error', () => active?.onerror?.({error:'not-allowed'}));
+})();

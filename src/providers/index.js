@@ -6,7 +6,7 @@
  * Layer rule: no `chrome.*`, storage, or DOM access in this folder.
  */
 
-import { API_TYPES } from '../shared/config.js';
+import { API_TYPES, LOCAL_MT_BASE_URL } from '../shared/config.js';
 import { buildEndpoint, fetchJson } from './http.js';
 import * as anthropic from './anthropic.js';
 import * as openai from './openai.js';
@@ -53,8 +53,22 @@ function normalizeModel(raw, provider) {
   };
 }
 
+function providerForRequest(provider) {
+  // The loopback bridge ignores credentials. The documented placeholder should
+  // neither leave the worker nor be mistaken for a secret in translated text.
+  if (isLocalPlaceholder(provider)) {
+    return { ...provider, apiKey: '' };
+  }
+  return provider;
+}
+
+function isLocalPlaceholder(provider) {
+  return provider.apiType === API_TYPES.OPENAI && provider.baseUrl === LOCAL_MT_BASE_URL && provider.apiKey === 'local';
+}
+
 /** Lists chat-capable models from `{base}/models`, sorted by label. */
-export async function listProviderModels(provider) {
+export async function listProviderModels(profile) {
+  const provider = providerForRequest(profile);
   const data = await fetchJson(
     buildEndpoint(provider.baseUrl, '/models'),
     { method: 'GET', headers: adapterFor(provider).headers(provider.apiKey) },
@@ -62,13 +76,26 @@ export async function listProviderModels(provider) {
     `${provider.name} model discovery`
   );
   const rawModels = Array.isArray(data?.data) ? data.data : Array.isArray(data?.models) ? data.models : [];
-  return rawModels
+  const models = rawModels
     .map((raw) => normalizeModel(raw, provider))
     .filter(Boolean)
     .sort((a, b) => a.label.localeCompare(b.label));
+  for (const model of models) {
+    assertNoCredentialEcho(provider, model.id);
+    assertNoCredentialEcho(provider, model.label);
+  }
+  return models;
 }
 
 /** Sends one system + user exchange and returns the raw assistant text. */
-export function completeChat(input) {
-  return adapterFor(input.provider).completeChat(input);
+export async function completeChat(input) {
+  const provider = providerForRequest(input.provider);
+  const result = await adapterFor(provider).completeChat({ ...input, provider });
+  assertNoCredentialEcho(provider, result);
+  return result;
+}
+
+export function assertNoCredentialEcho(provider, text) {
+  if (provider.apiKey && !isLocalPlaceholder(provider) && text.includes(provider.apiKey))
+    throw new Error('Unsafe provider response.');
 }

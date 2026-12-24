@@ -1,0 +1,8 @@
+for (let i = 0; i < 80; i++) {
+  if (await (await fetch('/fixture-status')).text() === 'sent') {
+    await new Promise(resolve => setTimeout(resolve, 200));
+    return document.querySelector('#delayed').textContent === 'Delayed page sample.';
+  }
+  await new Promise(resolve => setTimeout(resolve, 50));
+}
+return 'The delayed batch did not finish.';

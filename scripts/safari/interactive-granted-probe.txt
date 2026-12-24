@@ -1,0 +1,18 @@
+const send = (type, payload) => chrome.runtime.sendMessage({ type, payload });
+if (document.querySelector('#safariSiteAccess').hidden) return 'Missing Options controls';
+const url = 'http://127.0.0.1:8765';
+const site = await send('CHANGE_SAFARI_SITE', { url });
+if (!site.ok) return site.error;
+const scripts = await chrome.scripting.getRegisteredContentScripts();
+if (scripts.length !== 1 || scripts[0].matches[0] !== 'http://127.0.0.1/*') return 'Wrong registered site';
+const provider = await send('SAVE_PROVIDER', {
+  name: 'Interactive mock', apiType: 'openai', baseUrl: 'http://127.0.0.1:8766/v1',
+  apiKey: crypto.randomUUID(), manualModels: ['stub']
+});
+if (!provider.ok || !provider.provider.hasApiKey || 'apiKey' in provider.provider) return 'Provider save or mask';
+const settings = await send('SAVE_DEFAULT_SETTINGS', {
+  modelProvider: provider.provider.id, model: 'stub', toLang: 'vi'
+});
+if (!settings.ok) return 'Model settings';
+const translated = await send('TRANSLATE_TEXT', { text: 'Interactive popup sample' });
+return translated.translation === 'Câu mẫu.' || translated.error || false;

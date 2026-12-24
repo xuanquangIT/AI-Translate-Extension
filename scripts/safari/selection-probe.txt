@@ -1,0 +1,26 @@
+const wait = async check => {
+  for (let i = 0; i < 80; i++) {
+    if (check()) return true;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  return false;
+};
+const sample = document.querySelector('#sample');
+function select() {
+  const range = document.createRange();
+  range.selectNodeContents(sample);
+  getSelection().removeAllRanges();
+  getSelection().addRange(range);
+}
+select();
+const editor = document.querySelector('#editor');
+if (!editor.dispatchEvent(new KeyboardEvent('keydown',{key:'t',bubbles:true,cancelable:true}))) return 'editable shortcut';
+const shortcut = new KeyboardEvent('keydown',{key:'t',bubbles:true,cancelable:true});
+sample.dispatchEvent(shortcut);
+if (!shortcut.defaultPrevented || !await wait(() => sample.querySelector('.lingoflux-translation-badge'))) return 'T badge';
+sample.querySelector('button[title="Remove translation"]').click();
+select();
+sample.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));
+if (!await wait(() => document.querySelector('#lingoflux-translate-button'))) return 'floating button';
+document.querySelector('#lingoflux-translate-button').click();
+return await wait(() => sample.querySelector('.lingoflux-translation-badge'));

@@ -1,0 +1,10 @@
+const delayed = document.createElement('p');
+delayed.id = 'delayed';
+delayed.textContent = 'Delayed page sample.';
+document.body.append(delayed);
+delayed.scrollIntoView();
+for (let i = 0; i < 80; i++) {
+  if (await (await fetch('/fixture-status')).text() === 'waiting') return true;
+  await new Promise(resolve => setTimeout(resolve, 50));
+}
+return 'The delayed batch did not reach the mock provider.';

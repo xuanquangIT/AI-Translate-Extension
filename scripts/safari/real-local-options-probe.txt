@@ -1,0 +1,13 @@
+const send = (type, payload) => chrome.runtime.sendMessage({type, payload});
+const model = localModelId;
+const provider = await send('SAVE_PROVIDER', {
+  name: 'Real local fixture', baseUrl: 'http://127.0.0.1:37813/v1', apiKey: 'local',
+  enabledModels: [model]
+});
+if (!provider.ok) return provider.error || 'provider setup';
+const catalog = await send('GET_PROVIDER_MODEL_OPTIONS', {providerId: provider.provider.id});
+if (!catalog.models?.some(entry => entry.id === model)) return 'Selected model not available';
+const saved = await send('SAVE_DEFAULT_SETTINGS', {
+  modelProvider: provider.provider.id, model, fromLang: 'en', toLang: 'vi'
+});
+return saved.ok || saved.error;
