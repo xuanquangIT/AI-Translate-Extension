@@ -1,0 +1,8 @@
+document.querySelector('[data-mode="replace"]').click();
+await new Promise(resolve => setTimeout(resolve, 100));
+document.querySelector('#btnSelection').click();
+for (let i=0;i<80;i++) {
+  if (document.querySelector('#status').textContent.includes('inserted')) return true;
+  await new Promise(resolve=>setTimeout(resolve,50));
+}
+return document.querySelector('#status').textContent;

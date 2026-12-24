@@ -1,3 +1,4 @@
+import { durable, prepareStorage } from './durable.js';
 /**
  * Storage initialization and idempotent migrations. Runs on every service
  * worker start.
@@ -86,8 +87,18 @@ function migrateLegacyProviders(current, patch) {
 }
 
 export async function initializeStorage() {
-  const current = await chrome.storage.local.get([...Object.keys(DEFAULTS), ...LEGACY_KEYS]);
+  await prepareStorage([...Object.keys(DEFAULTS), ...LEGACY_KEYS, 'translationHistory']);
+  const current = await durable().get([...Object.keys(DEFAULTS), ...LEGACY_KEYS]);
 
+  if (
+    (current.providers !== undefined &&
+      (!Array.isArray(current.providers) ||
+        normalizeProviders(current.providers).length !== current.providers.length ||
+        current.providers.some((item) => item.apiKey != null && typeof item.apiKey !== 'string'))) ||
+    (current.apiKeys !== undefined && !Array.isArray(current.apiKeys))
+  ) {
+    throw new Error('Invalid provider records.');
+  }
   const patch = { ...DEFAULTS, ...current };
   if (current.styleInstruction && !(current.instructions || []).length) {
     patch.instructions = [
@@ -110,12 +121,7 @@ export async function initializeStorage() {
     if (!patch.model) patch.model = auto.model;
   }
 
-  await chrome.storage.local.set(patch);
-  if (current.apiKey) await chrome.storage.local.remove(['apiKey']);
-  if (current.styleInstruction) await chrome.storage.local.remove(['styleInstruction']);
-  try {
-    await chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
-  } catch (_) {
-    // Older browsers without setAccessLevel keep the default access level.
-  }
+  await durable().set(patch);
+  if (current.apiKey && patch.providers.some((p) => p.apiKey === current.apiKey)) await durable().remove(['apiKey']);
+  if (current.styleInstruction) await durable().remove(['styleInstruction']);
 }

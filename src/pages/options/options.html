@@ -19,6 +19,21 @@
 
       <p id="status" class="status" role="status" aria-live="polite"></p>
 
+      <section class="card" id="safariSiteAccess" hidden>
+        <h2>Website translation access</h2>
+        <form id="safariSiteForm">
+          <label
+            >Website origin <input id="safariSiteOrigin" type="url" required placeholder="https://example.com"
+          /></label>
+          <div class="form-actions">
+            <button class="button primary" type="submit">Allow website</button>
+            <button class="button secondary" id="btnRemoveSafariSite" type="button">
+              Disable translation on website
+            </button>
+          </div>
+        </form>
+      </section>
+
       <section class="card providers-card">
         <div class="section-heading">
           <div>
@@ -70,6 +85,32 @@
         </form>
       </section>
 
+      <section id="localMt" class="card local-mt-card" hidden>
+        <div class="section-heading">
+          <div>
+            <h2>Local Model</h2>
+            <p>Only the selected model loads when you translate. Release RAM stops any active local translation.</p>
+          </div>
+        </div>
+        <div class="field-grid">
+          <label
+            >Model residency
+            <select data-mode>
+              <option value="always">Always on while Safari is active</option>
+              <option value="auto" selected>Auto stop after idle time</option>
+            </select>
+          </label>
+          <label>Idle minutes <input type="number" data-minutes min="1" max="720" step="1" value="90" /></label>
+        </div>
+        <div class="local-mt-actions">
+          <p class="status" role="status" data-status></p>
+          <div class="form-actions">
+            <button type="button" class="button primary" data-save disabled>Save policy</button>
+            <button type="button" class="button secondary" data-release disabled>Release RAM now</button>
+          </div>
+        </div>
+      </section>
+
       <section class="card">
         <div class="section-heading">
           <div>
@@ -97,6 +138,35 @@
               ><input name="displayMode" value="replace" type="radio" /> Replace selected text</label
             >
           </fieldset>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="section-heading">
+          <div>
+            <h2>Read aloud</h2>
+            <p>
+              Select text on any page and press <kbd>R</kbd> to hear it. Press <kbd>R</kbd> again or <kbd>Esc</kbd> to
+              stop. Uses the speech voices available in your browser and operating system (macOS or Windows).
+            </p>
+          </div>
+          <button id="btnTestVoice" class="button secondary" type="button">Test voice</button>
+        </div>
+        <div class="field-grid">
+          <label class="wide"
+            >Voice<select id="ttsVoice"></select
+            ><small id="ttsVoiceHelp" class="hint"></small
+          ></label>
+          <label
+            >Speed<select id="ttsRate">
+              <option value="0.75">0.75×</option>
+              <option value="1">1× (normal)</option>
+              <option value="1.25">1.25×</option>
+              <option value="1.5">1.5×</option>
+              <option value="1.75">1.75×</option>
+              <option value="2">2×</option>
+            </select></label
+          >
         </div>
       </section>
 

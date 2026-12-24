@@ -1,0 +1,10 @@
+(async () => {
+  const settings = await chrome.runtime.sendMessage({ type: 'GET_CONTENT_SETTINGS' });
+  const denied = await chrome.runtime.sendMessage({ type: 'GET_PROVIDERS' });
+  const request = indexedDB.open('lingoflux');
+  request.onsuccess = () => {
+    if (settings.ok && denied.ok === false && !request.result.objectStoreNames.contains('profile')) {
+      document.body.dataset.isolated = 'yes';
+    }
+  };
+})();

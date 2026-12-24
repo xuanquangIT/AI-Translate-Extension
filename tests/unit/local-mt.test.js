@@ -12,7 +12,31 @@ import {
   segmentMaxTokens,
   translateEnvelope
 } from '../../scripts/local-mt/lib.mjs';
-import { createHandler, parseArgs, upstreamTranslator } from '../../scripts/local-mt/server.mjs';
+import { createHandler, parseArgs, upstreamReady, upstreamTranslator } from '../../scripts/local-mt/server.mjs';
+
+test('managed upstream readiness requires authentication and inference uses the route credential', async () => {
+  const upstream = 'http://127.0.0.1:37814';
+  const apiKey = 'fixture-only';
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    calls.push({ url, options });
+    return options.headers?.Authorization === 'Bearer fixture-only'
+      ? Response.json({ choices: [{ message: { content: 'Sample' }, finish_reason: 'stop' }] })
+      : new Response(null, { status: 401 });
+  };
+  assert.equal(await upstreamReady(upstream, fetchImpl, 1500, apiKey), true);
+  assert.equal(await upstreamReady(upstream, async () => new Response(null), 1500, apiKey), false);
+  await upstreamTranslator({ upstream, apiKey, fetchImpl })({ prompt: 'Mock prompt', maxTokens: 32 });
+  assert.deepEqual(
+    calls.map(({ url, options }) => [new URL(url).pathname, options.headers?.Authorization]),
+    [
+      ['/v1/models', undefined],
+      ['/v1/models', 'Bearer fixture-only'],
+      ['/v1/chat/completions', 'Bearer fixture-only']
+    ]
+  );
+  assert.ok(calls.every(({ options }) => options.redirect === 'error'));
+});
 import { jsonResponse } from '../helpers/fetch-mock.js';
 
 const segments = [
@@ -151,7 +175,7 @@ test('translateEnvelope passes blank segments through without calling the model'
 test('upstreamTranslator sends the plain MT prompt with sampling and reads usage', async () => {
   const calls = [];
   const translate = upstreamTranslator({
-    upstream: 'http://upstream.test',
+    upstream: 'http://127.0.0.1:37814',
     fetchImpl: async (url, options) => {
       calls.push({ url, body: JSON.parse(options.body) });
       return jsonResponse({
@@ -161,7 +185,7 @@ test('upstreamTranslator sends the plain MT prompt with sampling and reads usage
     }
   });
   const result = await translate({ prompt: 'Translate…', maxTokens: 64 });
-  assert.equal(calls[0].url, 'http://upstream.test/v1/chat/completions');
+  assert.equal(calls[0].url, 'http://127.0.0.1:37814/v1/chat/completions');
   assert.deepEqual(calls[0].body.messages, [{ role: 'user', content: 'Translate…' }]);
   assert.equal(calls[0].body.max_tokens, 64);
   assert.equal(calls[0].body.temperature, 0);
@@ -170,14 +194,17 @@ test('upstreamTranslator sends the plain MT prompt with sampling and reads usage
 });
 
 test('upstreamTranslator fails on a non-OK upstream reply', async () => {
-  const translate = upstreamTranslator({ upstream: 'http://u', fetchImpl: async () => jsonResponse({}, 503) });
+  const translate = upstreamTranslator({
+    upstream: 'http://127.0.0.1:37814',
+    fetchImpl: async () => jsonResponse({}, 503)
+  });
   await assert.rejects(translate({ prompt: 'p', maxTokens: 1 }), /HTTP 503/);
 });
 
 test('upstreamTranslator retries a reply cut at max_tokens with a larger budget', async () => {
   const budgets = [];
   const translate = upstreamTranslator({
-    upstream: 'http://u',
+    upstream: 'http://127.0.0.1:37814',
     fetchImpl: async (url, options) => {
       const { max_tokens: budget } = JSON.parse(options.body);
       budgets.push(budget);
@@ -194,7 +221,7 @@ test('upstreamTranslator retries a reply cut at max_tokens with a larger budget'
 
 test('upstreamTranslator fails closed when the retry is still cut off', async () => {
   const translate = upstreamTranslator({
-    upstream: 'http://u',
+    upstream: 'http://127.0.0.1:37814',
     fetchImpl: async () => jsonResponse({ choices: [{ message: { content: 'loop loop' }, finish_reason: 'length' }] })
   });
   await assert.rejects(translate({ prompt: 'p', maxTokens: 64 }), /cut off/);
@@ -209,10 +236,11 @@ test('segmentMaxTokens gives Han, kana, and hangul a larger budget than Latin te
   assert.equal(segmentMaxTokens('x'.repeat(10_000)), 2048);
 });
 
-function invoke(handler, { method = 'GET', url = '/', body } = {}) {
+function invoke(handler, { method = 'GET', url = '/', body, headers = {} } = {}) {
   const req = Readable.from(body === undefined ? [] : [Buffer.from(body)]);
   req.method = method;
   req.url = url;
+  req.headers = { host: '127.0.0.1:37813', 'content-type': 'application/json', ...headers };
   return new Promise((resolve) => {
     const res = {
       writeHead(status) {
@@ -276,7 +304,7 @@ test('handler returns 502 without page text when the model fails', async () => {
     body: JSON.stringify(chatBody(request))
   });
   assert.equal(status, 502);
-  assert.match(body.error.message, /HTTP 500/);
+  assert.equal(body.error.message, 'Local translation failed.');
   assert.doesNotMatch(body.error.message, /Hello world/);
 });
 
@@ -315,4 +343,68 @@ test('pickCudaRelease picks the matching CUDA build and rejects unsafe input', (
     { tag_name: 'x', assets: [asset('../llama-x-bin-win-cuda-13.0-x64.zip'), asset('cudart-x-win-cuda-13.0-x64.zip')] }
   ];
   assert.equal(pickCudaRelease(traversal, '13'), null);
+});
+
+test('bridge rejects webpage origins, non-loopback Host and non-JSON posts', async () => {
+  const handler = createHandler({ model: 'sample', concurrency: 1, translateText: fakeTranslate });
+  for (const headers of [{ host: 'example.test:37813' }, { origin: 'https://example.test' }, { origin: 'null' }]) {
+    assert.equal((await invoke(handler, { url: '/v1/models', headers })).status, 403);
+  }
+  assert.equal(
+    (await invoke(handler, { url: '/v1/models', headers: { origin: 'webkit-extension://fixture' } })).status,
+    200
+  );
+  const text = await invoke(handler, {
+    method: 'POST',
+    url: '/v1/chat/completions',
+    body: '{}',
+    headers: { 'content-type': 'text/plain' }
+  });
+  assert.equal(text.status, 415);
+});
+
+test('bridge reports upstream health and timeouts without exposing input or errors', async () => {
+  const timeout = upstreamTranslator({
+    upstream: 'http://127.0.0.1:37814',
+    timeout: 5,
+    fetchImpl: async (_, { signal, redirect }) => {
+      assert.equal(redirect, 'error');
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(resolve, 50);
+        signal.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            reject(new Error('fixture private diagnostic'));
+          },
+          { once: true }
+        );
+      });
+    }
+  });
+  const handler = createHandler({
+    model: 'sample',
+    concurrency: 1,
+    translateText: timeout,
+    checkHealth: async () => false
+  });
+  assert.deepEqual(await invoke(handler, { url: '/health' }), { status: 503, body: { ok: false } });
+  const result = await invoke(handler, {
+    method: 'POST',
+    url: '/v1/chat/completions',
+    body: JSON.stringify(chatBody(buildSingleTranslationRequest({ text: 'Synthetic text', toLang: 'vi' })))
+  });
+  assert.deepEqual(result, { status: 504, body: { error: { message: 'Local model timed out.' } } });
+});
+
+test('upstream validates and confines endpoint before any request', () => {
+  for (const upstream of [
+    'https://127.0.0.1',
+    'http://localhost:37814',
+    'http://127.0.0.1.example.test',
+    'http://user@127.0.0.1',
+    'http://127.0.0.1/path'
+  ]) {
+    assert.throws(() => upstreamTranslator({ upstream }), /upstream must be an HTTP origin/);
+  }
 });

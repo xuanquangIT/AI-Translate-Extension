@@ -1,0 +1,35 @@
+const item = document.createElement('p');
+item.lang = 'vi';
+item.textContent = 'Xin chào. '.repeat(85).trimEnd();
+document.body.append(item);
+const select = () => {
+  const range = document.createRange();
+  range.selectNodeContents(item);
+  getSelection().removeAllRanges();
+  getSelection().addRange(range);
+};
+const key = (target, key, options = {}) =>
+  target.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles:true, cancelable:true, ...options}));
+const state = () => JSON.parse(document.body.dataset.speech || '{}');
+select();
+if (!key(document.querySelector('#editor'), 'r') || !key(item, 'r', {isComposing:true}) || state().count)
+  return 'Editable/IME keys were intercepted';
+if (key(item,'r') || state().count !== 1 || state().rate !== 1.5 || state().lang !== 'vi-VN')
+  return 'R did not start synchronously with the saved voice and rate';
+if (state().length > 220) return 'Oversize chunk';
+document.dispatchEvent(new Event('fixture-speech-end'));
+if (state().count !== 2) return 'Second chunk did not wait for onend';
+key(item,'Escape');
+document.dispatchEvent(new Event('fixture-speech-end'));
+if (state().count !== 2 || state().canceled !== 1) return 'Escape did not cancel';
+key(item,'r');
+key(item,'r');
+if (state().count !== 3 || state().canceled !== 2) return 'Second R did not stop reading';
+key(item,'r');
+document.dispatchEvent(new Event('fixture-speech-error'));
+const retry = document.getElementById('lingoflux-speech-retry');
+if (!retry) return 'No recovery button after speech rejection';
+retry.click();
+if (state().count !== 5) return 'Retry did not speak in the click handler';
+window.dispatchEvent(new Event('pagehide'));
+return state().canceled === 4;

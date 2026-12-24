@@ -113,6 +113,7 @@ function invoke(handler, { method = 'GET', url = '/', body } = {}) {
   const req = Readable.from(body === undefined ? [] : [Buffer.from(body)]);
   req.method = method;
   req.url = url;
+  req.headers = { host: '127.0.0.1:37813', 'content-type': 'application/json' };
   return new Promise((resolve) => {
     const res = {
       writeHead(status) {

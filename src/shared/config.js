@@ -5,6 +5,8 @@
  * service worker, extension pages, and Node tests.
  */
 
+export const LOCAL_MT_BASE_URL = 'http://127.0.0.1:37813/v1';
+
 export const API_TYPES = Object.freeze({
   OPENAI: 'openai',
   ANTHROPIC: 'anthropic'
@@ -40,7 +42,10 @@ export const DEFAULTS = Object.freeze({
   instructions: [],
   systemPrompt: DEFAULT_SYSTEM_PROMPT,
   translationDisplayMode: DISPLAY_MODES.BADGE,
-  enableSelection: true
+  enableSelection: true,
+  /** Read-aloud voice name from `speechSynthesis.getVoices()`; '' = pick a Microsoft voice for the text's language. */
+  ttsVoice: '',
+  ttsRate: 1
 });
 
 /** Runtime limits. Changing one is a behavior change: update docs and tests. */
@@ -55,12 +60,17 @@ export const LIMITS = Object.freeze({
   PAGE_SEGMENT_MAX_CHARS: 2000,
   /** Concurrent provider requests per provider profile (protects free-tier RPM). */
   PROVIDER_MAX_CONCURRENCY: 2,
+  MAX_MODEL_ATTEMPTS: 4,
   /** 429/503 retries per request before falling back to another model. */
   RATE_LIMIT_MAX_RETRIES: 3,
   RATE_LIMIT_BASE_DELAY_MS: 2000,
   /** Longest in-worker wait for a rate limit; kept under the MV3 30 s idle limit. Longer waits go back to the caller. */
   RATE_LIMIT_MAX_WAIT_MS: 20_000,
-  MIN_SELECTION_CHARS: 2
+  MIN_SELECTION_CHARS: 2,
+  /** Read-aloud speed bounds; the content script mirrors them (contract-tested). */
+  TTS_MIN_RATE: 0.5,
+  TTS_MAX_RATE: 2,
+  TTS_VOICE_MAX_CHARS: 200
 });
 
 /** Session cache key prefix. Bump the version when the provider output contract changes. */

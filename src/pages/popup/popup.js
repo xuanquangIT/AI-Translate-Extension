@@ -1,15 +1,26 @@
 /**
- * Popup: quick translation, session-scoped language/model choice, history.
+ * Popup: quick translation, session-scoped language/model choice, read-aloud voice, history.
  * Long-running tab jobs run in the service worker so the popup may close.
  */
 
+import { isLocalMt } from '../../shared/local-mt.js';
+import { localMtControls } from '../shared/local-mt-controls.js';
 import { BACKGROUND_MESSAGES as M } from '../../shared/messages.js';
-import { $, fillLanguageSelects, setBusy, setStatus as renderStatus, textElement } from '../shared/dom.js';
+import { $, addOption, fillLanguageSelects, setBusy, setStatus as renderStatus, textElement } from '../shared/dom.js';
 import { isFavoriteSelection, renderModelOptions, selectedModel } from '../shared/model-picker.js';
-import { broadcastDisplayMode, broadcastSelectionEnabled, request } from '../shared/runtime.js';
+import {
+  broadcastReadAloud,
+  broadcastDisplayMode,
+  broadcastSelectionEnabled,
+  request,
+  send,
+  queryTabs
+} from '../shared/runtime.js';
+import { copyOutput } from '../shared/clipboard.js';
+import { onVoicesChanged, renderVoiceSelect, speakSample } from '../shared/voices.js';
 
 const PROMPT_SAVE_DEBOUNCE_MS = 500;
-const state = { settings: {}, providers: [], models: [], favorites: [], errors: {} };
+const state = { settings: {}, profiles: [], providers: [], models: [], favorites: [], errors: {} };
 let promptSaveTimer;
 
 const setStatus = (text, isError = false) => renderStatus($('status'), text, isError);
@@ -23,6 +34,7 @@ function renderProviderSummary() {
   $('providerSummary').textContent = provider
     ? `${provider.name} · ${selected.model || 'choose a model'}`
     : 'Set up a provider to begin';
+  refreshLocalMt();
 }
 
 function renderFavoriteButton() {
@@ -58,7 +70,7 @@ function renderPlacement(mode) {
 }
 
 async function renderHistory() {
-  const response = await chrome.runtime.sendMessage({ type: M.GET_HISTORY });
+  const response = await send({ type: M.GET_HISTORY });
   const list = $('historyList');
   list.replaceChildren();
   for (const item of response?.history || []) {
@@ -91,7 +103,7 @@ async function loadModels(force = false, preferred = {}) {
 }
 
 async function saveSession() {
-  await chrome.runtime.sendMessage({
+  await send({
     type: M.SAVE_SETTINGS,
     payload: { ...currentModel(), fromLang: $('fromLang').value, toLang: $('toLang').value }
   });
@@ -119,7 +131,7 @@ function translationPayload() {
 }
 
 async function activeTabId() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const [tab] = await queryTabs({ active: true, currentWindow: true });
   if (!tab?.id) throw new Error('No active tab is available.');
   return tab.id;
 }
@@ -207,7 +219,7 @@ async function refreshModels() {
 
 async function toggleFavorite() {
   const selected = currentModel();
-  const result = await chrome.runtime.sendMessage({ type: M.TOGGLE_FAVORITE_MODEL, payload: selected });
+  const result = await send({ type: M.TOGGLE_FAVORITE_MODEL, payload: selected });
   if (!result?.ok) return setStatus(result?.error || 'Unable to change favorite.', true);
   state.favorites = result.favoriteModels || [];
   return renderModels(selected.model, selected.modelProvider);
@@ -226,12 +238,31 @@ async function setDisplayMode(mode) {
   setStatus(`${mode === 'replace' ? 'Replace' : 'Badge'} placement selected.`);
 }
 
+function renderVoices() {
+  const preferredLangs = [$('toLang').value, $('fromLang').value, navigator.language];
+  renderVoiceSelect($('ttsVoice'), { saved: state.settings.ttsVoice || '', preferredLangs });
+}
+
+async function saveReadAloud() {
+  const payload = { ttsVoice: $('ttsVoice').value, ttsRate: Number($('ttsRate').value) };
+  await request(M.SAVE_DEFAULT_SETTINGS, payload);
+  Object.assign(state.settings, payload);
+  await broadcastReadAloud(payload);
+  setStatus(payload.ttsVoice ? `Voice: ${$('ttsVoice').selectedOptions[0]?.textContent}.` : 'Voice: Auto.');
+}
+
 // ---------------------------------------------------------------- wiring
 
 function bindEvents() {
   $('openOptions').addEventListener('click', () => chrome.runtime.openOptionsPage());
-  $('fromLang').addEventListener('change', saveSession);
-  $('toLang').addEventListener('change', saveSession);
+  $('fromLang').addEventListener('change', () => {
+    saveSession();
+    renderVoices();
+  });
+  $('toLang').addEventListener('change', () => {
+    saveSession();
+    renderVoices();
+  });
   $('model').addEventListener('change', () => {
     renderFavoriteButton();
     renderProviderSummary();
@@ -266,12 +297,10 @@ function bindEvents() {
   $('btnSelection').addEventListener('click', translateSelection);
   $('btnTranslatePage').addEventListener('click', translatePage);
   $('btnRestorePage').addEventListener('click', restorePage);
-  $('btnCopyDirect').addEventListener('click', () =>
-    navigator.clipboard
-      .writeText($('directOutputText').textContent)
-      .then(() => setStatus('Copied.'))
-      .catch(() => setStatus('Unable to copy.', true))
-  );
+  $('btnCopyDirect').addEventListener('click', async () => {
+    const copied = await copyOutput($('directOutputText'));
+    setStatus(copied ? 'Copied.' : 'Press Command+C or Ctrl+C to copy the selected translation.', !copied);
+  });
 
   $('enableSelection').addEventListener('change', (event) =>
     setSelectionEnabled(event.target.checked).catch((error) => setStatus(error.message, true))
@@ -284,13 +313,22 @@ function bindEvents() {
       )
     );
 
+  const reportVoiceError = (error) => setStatus(error?.message || error, true);
+  $('ttsVoice').addEventListener('change', () => saveReadAloud().catch(reportVoiceError));
+  $('ttsRate').addEventListener('change', () => saveReadAloud().catch(reportVoiceError));
+  $('btnTestVoice').addEventListener('click', () => {
+    if (!speakSample($('ttsVoice').value, $('ttsRate').value, $('toLang').value, reportVoiceError))
+      setStatus('Read aloud is not supported here.', true);
+  });
+  onVoicesChanged(renderVoices);
+
   $('btnHistory').addEventListener('click', async () => {
     const panel = $('historyPanel');
     panel.hidden = !panel.hidden;
     if (!panel.hidden) await renderHistory();
   });
   $('btnClearHistory').addEventListener('click', async () => {
-    await chrome.runtime.sendMessage({ type: M.CLEAR_HISTORY });
+    await send({ type: M.CLEAR_HISTORY });
     renderHistory();
   });
 }
@@ -304,11 +342,23 @@ async function init() {
   $('systemPrompt').value = state.settings.systemPrompt || '';
   $('enableSelection').checked = state.settings.enableSelection !== false;
   renderPlacement(state.settings.translationDisplayMode || 'badge');
+  const rate = String(Number(state.settings.ttsRate) || 1);
+  if (![...$('ttsRate').options].some((option) => option.value === rate)) addOption($('ttsRate'), rate, `${rate}×`);
+  $('ttsRate').value = rate;
+  renderVoices();
 
-  const providers = await chrome.runtime.sendMessage({ type: M.GET_PROVIDERS });
-  state.providers = providers?.providers || [];
+  const providers = await send({ type: M.GET_PROVIDERS });
+  state.profiles = providers?.providers || [];
+  state.providers = state.profiles;
   await loadModels(false);
 }
 
+const refreshLocalMt = chrome.runtime.getURL('/').startsWith('chrome-extension://')
+  ? () => {}
+  : localMtControls(() =>
+      state.profiles.some((provider) => provider.id === currentModel().modelProvider && isLocalMt(provider))
+    );
 bindEvents();
-init().catch((error) => setStatus(error.message, true));
+init()
+  .then(() => refreshLocalMt())
+  .catch((error) => setStatus(error.message, true));

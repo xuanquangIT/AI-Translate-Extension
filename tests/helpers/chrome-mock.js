@@ -39,6 +39,8 @@ export function installChromeMock({ local = {}, session = {} } = {}) {
   const chrome = {
     storage: { local: createArea(local), session: createArea(session) },
     runtime: {
+      id: 'lingoflux',
+      getURL: (path) => new URL(path, 'chrome-extension://lingoflux/').href,
       onInstalled: createEvent(),
       onStartup: createEvent(),
       onMessage: createEvent(),
@@ -46,7 +48,13 @@ export function installChromeMock({ local = {}, session = {} } = {}) {
       openOptionsPage() {}
     },
     contextMenus: { onClicked: createEvent(), removeAll: (callback) => callback?.(), create() {} },
-    tabs: { query: async () => [], sendMessage: async () => ({ ok: true }) },
+    permissions: { onRemoved: createEvent(), onAdded: createEvent(), contains: async () => true },
+    tabs: {
+      onRemoved: createEvent(),
+      onUpdated: createEvent(),
+      query: async () => [],
+      sendMessage: async () => ({ ok: true })
+    },
     scripting: { executeScript: async () => [] }
   };
   globalThis.chrome = chrome;

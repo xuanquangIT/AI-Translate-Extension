@@ -42,17 +42,18 @@ npm run sync:agents    # regenerate .claude/ mirrors after editing .agents/
 Canonical sources live in `.agents/skills/<name>/SKILL.md` (read natively by Codex and Antigravity; mirrored to
 `.claude/skills/` for Claude Code). Open the one that matches your task:
 
-| Skill                                                      | Use when                                                            |
-| ---------------------------------------------------------- | ------------------------------------------------------------------- |
-| [orchestrate](.agents/skills/orchestrate/SKILL.md)         | A request needs several tasks / parallel workers                    |
-| [worker](.agents/skills/worker/SKILL.md)                   | Executing one `TASK <id>` brief                                     |
-| [feature](.agents/skills/feature/SKILL.md)                 | Adding or changing user-visible behavior                            |
-| [bugfix](.agents/skills/bugfix/SKILL.md)                   | Fixing a defect (failing test first)                                |
-| [provider](.agents/skills/provider/SKILL.md)               | Adding or changing a provider adapter / API type                    |
-| [contract-change](.agents/skills/contract-change/SKILL.md) | Adding/renaming a message type, storage key, permission, or default |
-| [integrate](.agents/skills/integrate/SKILL.md)             | Merging task branches into an integration branch                    |
-| [review](.agents/skills/review/SKILL.md)                   | Reviewing a diff or PR against the invariants                       |
-| [release](.agents/skills/release/SKILL.md)                 | Cutting a version (bump, changelog, tag)                            |
+| Skill                                                      | Use when                                                                 |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------ |
+| [orchestrate](.agents/skills/orchestrate/SKILL.md)         | A request needs several tasks / parallel workers                         |
+| [worker](.agents/skills/worker/SKILL.md)                   | Executing one `TASK <id>` brief                                          |
+| [feature](.agents/skills/feature/SKILL.md)                 | Adding or changing user-visible behavior                                 |
+| [bugfix](.agents/skills/bugfix/SKILL.md)                   | Fixing a defect (failing test first)                                     |
+| [provider](.agents/skills/provider/SKILL.md)               | Adding or changing a provider adapter / API type                         |
+| [contract-change](.agents/skills/contract-change/SKILL.md) | Adding/renaming a message type, storage key, permission, or default      |
+| [integrate](.agents/skills/integrate/SKILL.md)             | Merging task branches into an integration branch                         |
+| [review](.agents/skills/review/SKILL.md)                   | Reviewing a diff or PR against the invariants                            |
+| [safari](.agents/skills/safari/SKILL.md)                   | Safari build, native/WebKit testing, local MT helper and model lifecycle |
+| [release](.agents/skills/release/SKILL.md)                 | Cutting a version (bump, changelog, tag)                                 |
 
 Agent roles (investigator, workers by tier, integrator, reviewer) are defined in `.agents/roles/`.
 
@@ -76,7 +77,7 @@ Agent roles (investigator, workers by tier, integrator, reviewer) are defined in
 ## 6. Ask first (never do on your own)
 
 - `npm run test:live` — spends the user's real provider quota.
-- `git push`, opening/merging PRs, tagging, publishing a release, changing GitHub settings.
+- `git push`, opening/merging PRs, tagging, publishing a release, changing GitHub settings (explicit authorization covers only the named action).
 - Deleting branches, rewriting history, `--force` anything, `npm audit fix --force`.
 - Adding a runtime dependency (the extension ships zero dependencies) or a bundler.
 

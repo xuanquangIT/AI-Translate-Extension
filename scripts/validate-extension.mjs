@@ -12,7 +12,10 @@ import path from 'node:path';
 import {
   classifySourceFiles,
   importSpecifiers,
+  readInteractiveSafariManifest,
+  readLocalSafariManifest,
   readManifest,
+  readSafariManifest,
   root,
   srcDir,
   toPosix,
@@ -27,18 +30,32 @@ const requireFile = (relativeToSrc, origin) => {
     errors.push(`${origin} references missing src/${relativeToSrc}`);
 };
 
-// 1. Manifest references.
-const manifest = readManifest();
-requireFile(manifest.background?.service_worker || '', 'manifest.background');
-requireFile(manifest.action?.default_popup || '', 'manifest.action.default_popup');
-requireFile(manifest.options_page || '', 'manifest.options_page');
-for (const [size, icon] of Object.entries({ ...manifest.icons, ...manifest.action?.default_icon })) {
-  requireFile(icon, `manifest icon ${size}`);
+// 1. Manifest references and version parity.
+const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
+const chromium = readManifest();
+const safari = readSafariManifest();
+for (const [target, manifest] of Object.entries({
+  Chromium: chromium,
+  Safari: safari,
+  'Safari local': readLocalSafariManifest(['https://site.example'], ['https://api.example']),
+  'Safari interactive': readInteractiveSafariManifest()
+})) {
+  if (manifest.version !== pkg.version) errors.push(target + ' version differs from package.json');
+  if (manifest.manifest_version !== 3 || manifest.background?.type !== 'module')
+    errors.push(target + ' requires an MV3 module worker');
+  requireFile(manifest.background?.service_worker || '', 'manifest.background');
+  requireFile(manifest.action?.default_popup || '', 'manifest.action.default_popup');
+  requireFile(manifest.options_page || '', 'manifest.options_page');
+  for (const [size, icon] of Object.entries({ ...manifest.icons, ...manifest.action?.default_icon })) {
+    requireFile(icon, `manifest icon ${size}`);
+  }
+  for (const entry of manifest.content_scripts || []) {
+    for (const file of [...(entry.js || []), ...(entry.css || [])]) requireFile(file, 'manifest.content_scripts');
+  }
+  requireFile(`_locales/${manifest.default_locale}/messages.json`, 'manifest.default_locale');
 }
-for (const entry of manifest.content_scripts || []) {
-  for (const file of [...(entry.js || []), ...(entry.css || [])]) requireFile(file, 'manifest.content_scripts');
-}
-requireFile(`_locales/${manifest.default_locale}/messages.json`, 'manifest.default_locale');
+if ('minimum_chrome_version' in safari || 'web_accessible_resources' in safari)
+  errors.push('Unexpected Safari preview manifest keys');
 // Chrome refuses to load an extension with any locale folder that lacks messages.json (even an empty one).
 const localesDir = path.join(srcDir, '_locales');
 if (existsSync(localesDir)) {
@@ -91,15 +108,10 @@ for (const file of classicScripts) {
   }
 }
 
-// 4. Version parity.
-const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'));
-if (manifest.version !== pkg.version)
-  errors.push(`manifest version ${manifest.version} != package.json ${pkg.version}`);
-
 if (errors.length) {
   console.error(`Extension validation failed:\n- ${errors.join('\n- ')}`);
   process.exit(1);
 }
 console.log(
-  `Extension valid: ${modules.length} modules, ${classicScripts.length} content scripts, manifest v${manifest.version}.`
+  `Chromium and Safari manifests valid: ${modules.length} modules, ${classicScripts.length} content scripts, manifest v${pkg.version}.`
 );

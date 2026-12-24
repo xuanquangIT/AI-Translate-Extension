@@ -1,6 +1,6 @@
 /**
  * Page-side UX: selection snapshots, floating button, badge/replace rendering,
- * and page segment extract/apply.
+ * read-aloud (`R` key, browser speechSynthesis voices), and page segment extract/apply.
  *
  * CLASSIC SCRIPT (not an ES module): it cannot import from `src/shared`.
  * - Message type strings mirror CONTENT_MESSAGES in src/shared/messages.js.
@@ -11,23 +11,99 @@
  * in-flight translation. Provider output is always rendered via textContent.
  */
 (function () {
-  if (window.__lingoFluxLoaded) return;
-  window.__lingoFluxLoaded = true;
+  const extensionRoot = chrome.runtime.getURL('/');
+  const buildName = chrome.runtime.getManifest?.().short_name;
+  const interactive = buildName === 'LingoFlux Interactive';
+  // The fixture build and its worker accept only the synthetic page.
+  if (
+    !extensionRoot.startsWith('chrome-extension://') &&
+    buildName !== 'LingoFlux Local' &&
+    !interactive &&
+    location.origin !== 'http://127.0.0.1:8765'
+  )
+    return;
+
+  // Classic-script mirror of the single-call messaging adapter.
+  function send(message) {
+    const timeoutMs = message.type === 'TRANSLATE_PAGE' ? 180_000 : message.type === 'TRANSLATE_TEXT' ? 60_000 : 15_000;
+    let timer;
+    return new Promise((resolve, reject) => {
+      timer = setTimeout(
+        () => reject(new Error('The extension did not respond in time. Check the result before retrying.')),
+        timeoutMs
+      );
+      const result = chrome.runtime.sendMessage(message, (value) => {
+        if (chrome.runtime.lastError) reject(new Error('Worker disconnected. Check the result before retrying.'));
+        else resolve(value);
+      });
+      if (typeof result?.then === 'function') result.then(resolve, reject);
+    }).finally(() => clearTimeout(timer));
+  }
+
+  function isLiveGeneration(expectedRoot) {
+    try {
+      return Boolean(chrome.runtime?.id) && chrome.runtime.getURL('/') === expectedRoot;
+    } catch {
+      return false;
+    }
+  }
+
+  const previous = window.__lingoFluxInstance;
+  if (previous?.root === extensionRoot && previous.isAlive()) return;
+  previous?.dispose();
+  const listeners = new AbortController();
+  const { signal } = listeners;
+  window.__lingoFluxInstance = {
+    root: extensionRoot,
+    isAlive: () => !signal.aborted && isLiveGeneration(extensionRoot),
+    dispose: disposeContentScript
+  };
 
   const SNAPSHOT_TTL_MS = 5 * 60 * 1000;
   const snapshots = new Map();
   let latestSnapshotId = '';
-  let selectionEnabled = true;
+  let selectionEnabled = !interactive;
   let displayMode = 'badge';
   let floatingButton = null;
 
-  chrome.storage.local
-    .get(['enableSelection', 'translationDisplayMode'])
-    .then((data) => {
-      selectionEnabled = data.enableSelection !== false;
-      displayMode = data.translationDisplayMode || 'badge';
-    })
-    .catch(() => {});
+  // Read-aloud. Rate bounds mirror LIMITS.TTS_* in src/shared/config.js (contract-tested).
+  const TTS_MIN_RATE = 0.5;
+  const TTS_MAX_RATE = 2;
+  const TTS_CHUNK_MAX_CHARS = 220;
+  const webKit = /^(webkit|safari|safari-web)-extension:/.test(extensionRoot);
+  const speech = { voice: '', rate: 1, run: 0, playing: false, utterance: null, timer: null, revision: 0 };
+
+  function updateSpeechSettings({ ttsVoice, ttsRate }) {
+    speech.voice = String(ttsVoice || '').slice(0, 200);
+    const rate = Number(ttsRate);
+    speech.rate = Number.isFinite(rate) && rate > 0 ? Math.min(TTS_MAX_RATE, Math.max(TTS_MIN_RATE, rate)) : 1;
+    speech.revision += 1;
+  }
+
+  // Always request the non-secret projection from the worker.
+  async function loadContentSettings() {
+    try {
+      const revision = speech.revision;
+      const response = await send({ type: 'GET_CONTENT_SETTINGS' });
+      if (!response?.ok) {
+        if (interactive) {
+          selectionEnabled = false;
+          hideFloatingButton();
+          if (isSpeaking()) stopSpeaking();
+          restorePage();
+        }
+        return;
+      }
+      const settings = response.settings || {};
+      selectionEnabled = settings.enableSelection !== false;
+      displayMode = settings.translationDisplayMode === 'replace' ? 'replace' : 'badge';
+      if (speech.revision === revision) updateSpeechSettings(settings);
+    } catch {
+      // Keep the last known values (worker unavailable or extension reloaded).
+    }
+  }
+  loadContentSettings();
+  if (webKit) window.addEventListener('focus', loadContentSettings, { signal });
 
   function cleanText(value) {
     return String(value || '')
@@ -65,10 +141,20 @@
     if (!snapshots.has(latestSnapshotId)) latestSnapshotId = [...snapshots.keys()].at(-1) || '';
   }
 
+  function isEditable(element) {
+    return element?.isContentEditable || Boolean(element?.closest?.('input, textarea, select, button'));
+  }
+
   function captureCurrentSelection() {
     const selection = window.getSelection();
-    if (!selection?.rangeCount) return null;
+    if (!selection?.rangeCount || selection.isCollapsed || isEditable(document.activeElement)) return null;
     const range = selection.getRangeAt(0);
+    if (
+      [range.startContainer, range.endContainer].some((node) =>
+        isEditable(node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement)
+      )
+    )
+      return null;
     const text = selectionTextWithoutExtensionUi(range, selection.toString());
     if (!text || !rangeIsConnected(range)) return null;
     const id = `selection_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -88,7 +174,11 @@
   function getSnapshotRange(selectionId) {
     pruneSnapshots();
     const snapshot = snapshots.get(selectionId || latestSnapshotId);
-    return snapshot && rangeIsConnected(snapshot.range) ? snapshot.range.cloneRange() : null;
+    return snapshot &&
+      rangeIsConnected(snapshot.range) &&
+      selectionTextWithoutExtensionUi(snapshot.range, '') === snapshot.text
+      ? snapshot.range.cloneRange()
+      : null;
   }
 
   function showToast(message, type = 'info', persistent = false) {
@@ -116,25 +206,41 @@
     return button;
   }
 
-  function translationContainer(translation, originalHtml, mode) {
+  async function copyTranslation(output) {
+    try {
+      await navigator.clipboard.writeText(output.textContent);
+    } catch {
+      const selection = window.getSelection();
+      if (!selection) return showToast('Unable to copy.', 'error');
+      const previous = Array.from({ length: selection.rangeCount }, (_, index) =>
+        selection.getRangeAt(index).cloneRange()
+      );
+      const range = document.createRange();
+      range.selectNodeContents(output);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      let copied = false;
+      try {
+        copied = document.execCommand('copy');
+      } catch {}
+      if (!copied) return showToast('Press Command+C or Ctrl+C to copy the selected text.', 'info');
+      selection.removeAllRanges();
+      for (const original of previous) selection.addRange(original);
+    }
+    showToast('Translation copied.');
+  }
+
+  function translationContainer(translation, original, mode) {
     const wrapper = document.createElement('span');
     wrapper.className = mode === 'replace' ? 'lingoflux-replaced' : 'lingoflux-translation-badge';
     wrapper.style.cssText =
       'display:inline;vertical-align:baseline;margin-left:4px;padding:2px 7px;border:1px solid #bfdbfe;border-radius:6px;background:#eff6ff;color:#1d4ed8;font:500 inherit;line-height:inherit;white-space:pre-wrap;word-break:break-word;';
-    if (originalHtml !== undefined) wrapper.dataset.originalHtml = originalHtml;
     const text = document.createElement('span');
     text.textContent = translation;
-    const copy = createControl('⧉', 'Copy translation', () =>
-      navigator.clipboard
-        .writeText(translation)
-        .then(() => showToast('Translation copied.'))
-        .catch(() => showToast('Unable to copy.', 'error'))
-    );
+    const copy = createControl('⧉', 'Copy translation', () => copyTranslation(text));
     const close = createControl('×', mode === 'replace' ? 'Restore original text' : 'Remove translation', () => {
       if (mode !== 'replace') return wrapper.remove();
-      const holder = document.createElement('span');
-      holder.innerHTML = wrapper.dataset.originalHtml || '';
-      wrapper.replaceWith(...holder.childNodes);
+      wrapper.replaceWith(original);
     });
     wrapper.append(text, copy, close);
     return wrapper;
@@ -144,10 +250,8 @@
     const range = getSnapshotRange(selectionId);
     if (!range) throw new Error('The original selection is no longer available. Select the text again.');
     if (displayMode === 'replace') {
-      const holder = document.createElement('div');
-      holder.appendChild(range.cloneContents());
-      const wrapper = translationContainer(translation, holder.innerHTML, 'replace');
-      range.deleteContents();
+      const original = range.extractContents();
+      const wrapper = translationContainer(translation, original, 'replace');
       range.insertNode(wrapper);
     } else {
       const wrapper = translationContainer(translation, undefined, 'badge');
@@ -447,10 +551,15 @@
     let failure = null;
     let retryAfterMs = 0;
     try {
-      const response = await chrome.runtime.sendMessage({
+      const response = await send({
         type: 'TRANSLATE_PAGE',
-        payload: { ...page.options, segments }
+        payload: { segments }
       });
+      if (response?.localMtStopped && session === page.session) {
+        stopPageWork();
+        setPageToast(response.error, 'error', false);
+        return;
+      }
       if (!response?.ok) throw new Error(response?.error || 'Page translation failed.');
       retryAfterMs = Number(response.retryAfterMs) || 0; // every model was rate limited: wait, then retry
       const sourceById = new Map(segments.map((segment) => [segment.id, segment.text]));
@@ -492,7 +601,8 @@
       }
       if (translation === undefined) {
         // A rate-limited batch is not the text's fault: retry it without spending an attempt.
-        const attempts = (page.attempts.get(source) || 0) + (retryAfterMs ? 0 : 1);
+        // A disconnected worker may already have submitted the paid request.
+        const attempts = failure ? PAGE_MAX_ATTEMPTS : (page.attempts.get(source) || 0) + (retryAfterMs ? 0 : 1);
         page.attempts.set(source, attempts);
         if (attempts < PAGE_MAX_ATTEMPTS) {
           for (const node of nodes) {
@@ -548,7 +658,7 @@
     }
   }
 
-  function restorePage() {
+  function stopPageWork() {
     page.active = false;
     page.session += 1;
     page.intersection?.disconnect();
@@ -571,7 +681,10 @@
     page.rateLimitStreak = 0;
     page.requests = new WeakMap();
     page.announced = false;
+  }
 
+  function restorePage() {
+    stopPageWork();
     let restored = 0;
     for (const [node, record] of page.records) {
       if (node.isConnected && node.nodeValue === record.translated) {
@@ -605,7 +718,7 @@
       updatePageProgress();
       return { pending: page.watched.size + page.queue.length };
     }
-    if (page.active) restorePage();
+    if (page.active || (page.records.size && optionsKey !== page.optionsKey)) restorePage();
     if (optionsKey !== page.optionsKey) page.cache.clear();
 
     page.active = true;
@@ -654,58 +767,339 @@
   }
 
   async function translateSelection(requestSnapshot = null) {
+    if (extensionContextLost()) {
+      disposeContentScript();
+      return;
+    }
     const snapshot = requestSnapshot || getSelectionSnapshot();
     if (!snapshot?.text) return;
     hideFloatingButton();
     showToast('Translating…', 'loading', true);
     try {
-      const result = await chrome.runtime.sendMessage({ type: 'TRANSLATE_TEXT', payload: { text: snapshot.text } });
+      const result = await send({ type: 'TRANSLATE_TEXT', payload: { text: snapshot.text } });
+      if (signal.aborted) return;
       document.getElementById('lingoflux-toast')?.remove();
       if (!result?.ok) throw new Error(result?.error || 'Translation failed.');
       insertTranslation(result.translation, snapshot.id);
       showToast('Translated.');
     } catch (error) {
+      if (signal.aborted) return;
       document.getElementById('lingoflux-toast')?.remove();
       showToast(error?.message || 'Translation failed.', 'error');
     }
   }
 
-  document.addEventListener('mouseup', (event) => {
-    if (!selectionEnabled || event.target.closest('#lingoflux-translate-button')) return;
-    setTimeout(() => {
-      // Never revive an old snapshot for the floating button. Snapshots exist
-      // only so a popup-triggered request can insert at its original range.
-      const snapshot = captureCurrentSelection();
-      if (snapshot) showFloatingButton(snapshot.range);
-      else hideFloatingButton();
-    }, 0);
-  });
-  document.addEventListener('mousedown', (event) => {
-    if (!event.target.closest('#lingoflux-translate-button')) hideFloatingButton();
-  });
-  document.addEventListener('selectionchange', () => {
-    const selection = window.getSelection();
-    if (!selection || selection.isCollapsed || !cleanText(selection.toString())) hideFloatingButton();
-  });
-  document.addEventListener('keydown', (event) => {
-    if (!selectionEnabled || event.repeat || event.isComposing) return;
+  /** Best-guess BCP 47 language for `text`: script first, then the page's `lang`. */
+  function guessSpeechLang(text, pageLang) {
+    const sample = String(text || '')
+      .normalize('NFC')
+      .slice(0, 400);
+    if (/[ăâđêôơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]/i.test(sample)) return 'vi';
+    if (/[぀-ヿ]/.test(sample)) return 'ja';
+    if (/[가-힯]/.test(sample)) return 'ko';
+    if (/[一-鿿]/.test(sample)) {
+      const locale = /^(ja|zh)(-|$)/i.test(pageLang || '') ? pageLang : 'zh';
+      return locale;
+    }
+    if (/[Ѐ-ӿ]/.test(sample)) return 'ru';
+    if (/[฀-๿]/.test(sample)) return 'th';
+    if (/[؀-ۿ]/.test(sample)) return 'ar';
+    const lang = String(pageLang || '').trim();
+    return /^[a-z]{2,3}(-|$)/i.test(lang) ? lang : 'en';
+  }
+
+  /** Chosen voice by name; else the best voice for `lang`: Microsoft natural > Microsoft > any. */
+  function pickSpeechVoice(voices, preferredName, lang, preferMicrosoft = true) {
+    const list = Array.isArray(voices) ? voices : [];
+    if (preferredName) {
+      const chosen = list.find((voice) => voice.name === preferredName);
+      if (chosen) return chosen;
+    }
+    const base = String(lang || '')
+      .toLowerCase()
+      .split('-')[0];
+    const matching = list.filter(
+      (voice) =>
+        String(voice.lang || '')
+          .toLowerCase()
+          .split(/[-_]/)[0] === base
+    );
+    const score = (voice) =>
+      preferMicrosoft
+        ? (/microsoft/i.test(voice.name) ? 2 : 0) +
+          (/natural|online/i.test(voice.name) ? 1 : 0) +
+          (voice.default ? 0.5 : 0)
+        : (String(voice.lang).toLowerCase() === String(lang).toLowerCase() ? 4 : 0) +
+          (voice.localService ? 2 : 0) +
+          (voice.default ? 1 : 0);
+    return matching.sort((a, b) => score(b) - score(a))[0] || null;
+  }
+
+  /** Splits `text` into speakable chunks of at most `max` chars, at sentence or word boundaries. */
+  function speechChunks(text, max) {
+    const chunks = [];
+    const sentences = String(text || '').match(/[^.!?。！？\n]+[.!?。！？]*\s*|\n+/g) || [];
+    let current = '';
+    const push = () => {
+      if (current.trim()) chunks.push(current.trim());
+      current = '';
+    };
+    for (const sentence of sentences) {
+      if ((current + sentence).length <= max) {
+        current += sentence;
+        continue;
+      }
+      push();
+      let rest = sentence;
+      while (rest.length > max) {
+        const cut = rest.lastIndexOf(' ', max);
+        const at = cut > max / 2 ? cut : /[\uD800-\uDBFF]/.test(rest[max - 1]) && max > 1 ? max - 1 : max;
+        chunks.push(rest.slice(0, at).trim());
+        rest = rest.slice(at);
+      }
+      current = rest;
+    }
+    push();
+    return chunks.filter(Boolean);
+  }
+
+  /** Current voices; waits (bounded) for `voiceschanged` when the list is empty or `untilName` is not in it yet. */
+  function loadSpeechVoices(untilName = '', timeoutMs = 2000) {
+    const synth = window.speechSynthesis;
+    const ready = (list) => list.length && (!untilName || list.some((voice) => voice.name === untilName));
+    const voices = synth.getVoices();
+    if (ready(voices)) return Promise.resolve(voices);
+    return new Promise((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        synth.removeEventListener('voiceschanged', onChange);
+        resolve(synth.getVoices());
+      };
+      // Chrome fills the list in steps (its own voices first, Windows voices later).
+      const onChange = () => {
+        if (ready(synth.getVoices())) finish();
+      };
+      const timer = setTimeout(finish, timeoutMs);
+      synth.addEventListener('voiceschanged', onChange);
+    });
+  }
+
+  /** Read-aloud settings at speak time, so a voice picked in the popup applies without reloading the tab. */
+  async function currentSpeechSettings() {
+    await loadContentSettings();
+    return { voiceName: speech.voice, rate: speech.rate };
+  }
+
+  /** True when this copy of the script belongs to an extension that was reloaded or removed. */
+  function extensionContextLost() {
+    return signal.aborted || !isLiveGeneration(extensionRoot);
+  }
+
+  function disposeContentScript() {
+    if (signal.aborted) return;
+    listeners.abort();
+    try {
+      chrome.runtime?.onMessage?.removeListener?.(onRuntimeMessage);
+    } catch {
+      // A removed extension may no longer expose its runtime API.
+    }
+    stopSpeaking();
+    restorePage();
+    floatingButton?.remove();
+    document.getElementById('lingoflux-toast')?.remove();
+  }
+
+  function isSpeaking() {
+    return speech.playing;
+  }
+
+  function stopSpeaking() {
+    speech.run += 1;
+    clearTimeout(speech.timer);
+    speech.timer = null;
+    const utterance = speech.utterance;
+    speech.playing = false;
+    speech.utterance = null;
+    if (utterance) window.speechSynthesis?.cancel();
+    document.getElementById('lingoflux-speech-retry')?.remove();
+  }
+
+  function offerSpeechRetry(text) {
+    showToast('Read aloud could not start or continue.', 'error', true);
+    const toast = document.getElementById('lingoflux-toast');
+    const button = createControl('Play', 'Retry with the browser voice', () => speakText(text, true));
+    button.id = 'lingoflux-speech-retry';
+    button.style.color = 'inherit';
+    toast.append(' ', button);
+  }
+
+  function playSpeech(text, run, { voiceName, rate }, voices) {
+    if (run !== speech.run) return;
+    const synth = window.speechSynthesis;
+    const lang = guessSpeechLang(text, document.documentElement.lang);
+    const voice = pickSpeechVoice(voices, voiceName, lang, !webKit);
+    const chunks = speechChunks(text, TTS_CHUNK_MAX_CHARS);
+    const failed = (index) => {
+      if (run !== speech.run) return;
+      stopSpeaking();
+      offerSpeechRetry(chunks.slice(index).join(' '));
+    };
+    const next = (index) => {
+      if (run !== speech.run) return;
+      clearTimeout(speech.timer);
+      if (index >= chunks.length) {
+        speech.playing = false;
+        speech.utterance = null;
+        return;
+      }
+      const utterance = new SpeechSynthesisUtterance(chunks[index]);
+      speech.utterance = utterance;
+      utterance.rate = rate;
+      utterance.lang = voice?.lang || lang;
+      if (voice) utterance.voice = voice;
+      // A silent rejection can leave Safari without either a start or error event.
+      speech.timer = setTimeout(() => failed(index), 5000);
+      utterance.onstart = () => {
+        if (run === speech.run && speech.utterance === utterance) clearTimeout(speech.timer);
+      };
+      utterance.onend = () => {
+        if (speech.utterance === utterance) next(index + 1);
+      };
+      utterance.onerror = () => {
+        if (speech.utterance === utterance) failed(index);
+      };
+      try {
+        if (synth.paused) synth.resume();
+        synth.speak(utterance);
+      } catch {
+        failed(index);
+      }
+    };
+    const used = voice?.name || 'browser voice';
+    const missing = voiceName && voice?.name !== voiceName;
+    showToast(
+      missing ? `Saved voice unavailable. Using ${used}. R or Esc stops.` : `Read aloud · ${used}. R or Esc stops.`
+    );
+    next(0);
+  }
+
+  function speakText(text, retry = false) {
+    const synth = window.speechSynthesis;
+    if (!synth || typeof SpeechSynthesisUtterance !== 'function') {
+      showToast('Read aloud is not supported in this browser.', 'error');
+      return;
+    }
+    stopSpeaking();
+    speech.playing = true;
+    const run = speech.run;
+    if (retry || webKit) {
+      // Start inside the key or Play click handler to preserve transient activation.
+      playSpeech(
+        text,
+        run,
+        { voiceName: retry ? '' : speech.voice, rate: speech.rate },
+        retry ? [] : synth.getVoices()
+      );
+      loadContentSettings();
+      return;
+    }
+    currentSpeechSettings()
+      .then(async (settings) => {
+        const voices = await loadSpeechVoices(settings.voiceName);
+        playSpeech(text, run, settings, voices);
+      })
+      .catch(() => {
+        if (run !== speech.run) return;
+        stopSpeaking();
+        offerSpeechRetry(text);
+      });
+  }
+
+  window.addEventListener('pagehide', stopSpeaking, { signal });
+  document.addEventListener(
+    'mouseup',
+    (event) => {
+      if (!selectionEnabled || event.target.closest('#lingoflux-translate-button')) return;
+      setTimeout(() => {
+        if (signal.aborted) return;
+        // Never revive an old snapshot for the floating button. Snapshots exist
+        // only so a popup-triggered request can insert at its original range.
+        const snapshot = captureCurrentSelection();
+        if (snapshot) showFloatingButton(snapshot.range);
+        else hideFloatingButton();
+      }, 0);
+    },
+    { signal }
+  );
+  document.addEventListener(
+    'mousedown',
+    (event) => {
+      if (!event.target.closest('#lingoflux-translate-button')) hideFloatingButton();
+    },
+    { signal }
+  );
+  document.addEventListener(
+    'selectionchange',
+    () => {
+      const selection = window.getSelection();
+      if (!selection || selection.isCollapsed || !cleanText(selection.toString())) hideFloatingButton();
+      else captureCurrentSelection();
+    },
+    { signal }
+  );
+  // Capture phase on window runs before page-level shortcut handlers.
+  window.addEventListener('keydown', onShortcutKey, { capture: true, signal });
+
+  function onShortcutKey(event) {
+    if (extensionContextLost()) {
+      disposeContentScript();
+      return;
+    }
+    if (event.isComposing || event.keyCode === 229 || isEditable(event.composedPath?.()[0] || event.target)) return;
+    if (event.key === 'Escape' && (isSpeaking() || document.getElementById('lingoflux-speech-retry'))) {
+      stopSpeaking();
+      return;
+    }
+    if (!selectionEnabled || event.repeat) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    if (event.target?.matches?.('input, textarea, select, button, [contenteditable="true"]')) return;
-    if (event.key !== 't' && event.key !== 'T') return;
+    // event.code keeps the shortcut working on non-Latin keyboard layouts.
+    const key = /^[a-z]$/i.test(event.key) ? event.key.toLowerCase() : { KeyR: 'r', KeyT: 't' }[event.code] || '';
+    if (key === 'r' && (isSpeaking() || document.getElementById('lingoflux-speech-retry'))) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      stopSpeaking();
+      showToast('Reading stopped.');
+      return;
+    }
+    if (key !== 't' && key !== 'r') return;
 
     const snapshot = captureCurrentSelection();
     if (!snapshot) return;
     event.preventDefault();
-    translateSelection(snapshot);
-  });
+    event.stopImmediatePropagation();
+    if (key === 'r') speakText(snapshot.text);
+    else translateSelection(snapshot);
+  }
 
-  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  chrome.runtime.onMessage.addListener(onRuntimeMessage);
+
+  function onRuntimeMessage(message, _sender, sendResponse) {
+    if (extensionContextLost()) return false;
     (async () => {
       try {
         switch (message?.type) {
           case 'SET_SELECTION_ENABLED':
+            if (interactive) {
+              await loadContentSettings();
+              sendResponse({ ok: true });
+              break;
+            }
             selectionEnabled = Boolean(message.enabled);
             if (!selectionEnabled) hideFloatingButton();
+            sendResponse({ ok: true });
+            break;
+          case 'SET_READ_ALOUD':
+            updateSpeechSettings(message);
             sendResponse({ ok: true });
             break;
           case 'SET_DISPLAY_MODE':
@@ -742,5 +1136,5 @@
       }
     })();
     return true;
-  });
+  }
 })();

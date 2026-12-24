@@ -1,0 +1,4 @@
+const site = await chrome.runtime.sendMessage({ type: 'CHANGE_SAFARI_SITE', payload: { url: 'http://127.0.0.1:8765' } });
+const provider = await chrome.runtime.sendMessage({ type: 'SAVE_PROVIDER', payload: { baseUrl: 'http://127.0.0.1:8766/v1' } });
+const scripts = await chrome.scripting.getRegisteredContentScripts();
+return !site.ok && !provider.ok && scripts.length === 0;

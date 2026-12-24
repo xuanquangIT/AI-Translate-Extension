@@ -3,6 +3,8 @@
  * primary -> favorites (in order) -> every other available model.
  */
 
+import { isLocalMt } from '../shared/local-mt.js';
+import { LIMITS } from '../shared/config.js';
 import { parseFavoriteModelKey, toFavoriteModelKey } from '../shared/model-keys.js';
 import {
   getFavoriteModels,
@@ -44,7 +46,7 @@ export async function fallbackCandidates(primary) {
   const add = (providerId, model) => {
     const provider = providers.get(providerId);
     const key = toFavoriteModelKey(model, providerId);
-    if (provider && key && !seen.has(key)) {
+    if (provider && !isLocalMt(provider) && key && !seen.has(key)) {
       seen.add(key);
       candidates.push({ provider, model });
     }
@@ -66,12 +68,14 @@ export async function withFallback(primary, operation) {
   try {
     return { result: await operation(primary), used: primary };
   } catch (error) {
+    if (error?.uncertain || isLocalMt(primary.provider)) throw error;
     const candidates = await fallbackCandidates(primary);
     let lastError = error;
-    for (const candidate of candidates.slice(1)) {
+    for (const candidate of candidates.slice(1, LIMITS.MAX_MODEL_ATTEMPTS)) {
       try {
         return { result: await operation(candidate), used: candidate };
       } catch (fallbackError) {
+        if (fallbackError?.uncertain) throw fallbackError;
         lastError = fallbackError;
       }
     }

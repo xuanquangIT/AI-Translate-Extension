@@ -1,0 +1,27 @@
+const shell = document.querySelector('.popup-shell');
+if (shell.scrollWidth > innerWidth || shell.scrollHeight <= shell.clientHeight) return 'Popup does not fit or scroll at narrow size';
+const voice = document.getElementById('ttsVoice');
+const rate = document.getElementById('ttsRate');
+const realSynth = speechSynthesis;
+const spoken = [];
+Object.defineProperty(window, 'SpeechSynthesisUtterance', {configurable:true,value:class {
+  constructor(text) { this.text = text; }
+}});
+Object.defineProperty(window, 'speechSynthesis', {configurable:true,value:{
+  getVoices: () => [{name:'Sample local voice',lang:'vi-VN',localService:true}],
+  speak: utterance => spoken.push(utterance),
+  removeEventListener() {},
+  cancel() {}
+}});
+realSynth.dispatchEvent(new Event('voiceschanged'));
+if (![...voice.options].some(option => option.value === 'Sample local voice')) return 'No Vietnamese voice in popup';
+voice.value = 'Sample local voice';
+rate.value = '1.5';
+rate.dispatchEvent(new Event('change'));
+for (let i=0; i<80; i++) {
+  const { settings } = await chrome.runtime.sendMessage({type:'GET_SETTINGS'});
+  if (settings.ttsVoice === voice.value && settings.ttsRate === 1.5) break;
+  await new Promise(resolve => setTimeout(resolve, 50));
+}
+document.getElementById('btnTestVoice').click();
+return spoken[0]?.rate === 1.5 && spoken[0]?.lang === 'vi-VN' && spoken[0]?.text.startsWith('Xin chào');

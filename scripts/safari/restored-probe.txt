@@ -1,0 +1,3 @@
+return document.querySelector('#sample strong').textContent === 'Select this sample sentence.' &&
+  document.querySelector('#below').textContent === 'Below the fold.' &&
+  document.querySelector('#extra').textContent === 'Below the fold.';

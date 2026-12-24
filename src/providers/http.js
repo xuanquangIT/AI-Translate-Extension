@@ -1,12 +1,8 @@
 /**
  * HTTP helpers shared by provider adapters.
  *
- * PRIVACY INVARIANT: errors may include the provider label, HTTP status, and at
- * most 300 characters of the response body. Never include headers, keys, or the
- * request body.
+ * Never reflect response bodies, headers or arbitrary network errors.
  */
-
-const ERROR_BODY_MAX_CHARS = 300;
 
 export function normalizeBaseUrl(baseUrl) {
   return String(baseUrl || '')
@@ -77,34 +73,41 @@ export class ProviderHttpError extends Error {
   }
 }
 
-export async function fetchWithTimeout(url, options, timeoutMs, label) {
+export async function fetchJson(url, options, timeoutMs, label, onError) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const interrupted = () => {
+    const reason = controller.signal.aborted ? 'timed out' : 'lost connection';
+    return Object.assign(new Error(`${label} ${reason}. Check the provider before retrying.`), { uncertain: true });
+  };
   try {
-    const response = await fetch(url, { ...options, signal: controller.signal });
+    let response;
+    try {
+      response = await fetch(url, {
+        ...options,
+        redirect: 'error',
+        credentials: 'omit',
+        signal: controller.signal
+      });
+    } catch {
+      throw interrupted();
+    }
     if (!response.ok) {
-      const body = await response.text().catch(() => '');
-      throw new ProviderHttpError(`${label} failed (${response.status}): ${body.slice(0, ERROR_BODY_MAX_CHARS)}`, {
+      const mapped = await onError?.(response);
+      if (mapped) throw mapped;
+      throw new ProviderHttpError(`${label} failed (${response.status}).`, {
         status: response.status,
         retryAfterMs: retryAfterMs(response.headers)
       });
     }
-    return response;
-  } catch (error) {
-    if (error?.name === 'AbortError') {
-      throw new Error(`${label} timed out. Try a faster model or check the provider endpoint.`);
+    try {
+      return await response.json();
+    } catch (error) {
+      if (!controller.signal.aborted && error instanceof SyntaxError)
+        throw new Error(`${label} returned invalid JSON.`);
+      throw interrupted();
     }
-    throw error;
   } finally {
     clearTimeout(timer);
-  }
-}
-
-export async function fetchJson(url, options, timeoutMs, label) {
-  const response = await fetchWithTimeout(url, options, timeoutMs, label);
-  try {
-    return await response.json();
-  } catch (_) {
-    throw new Error(`${label} returned invalid JSON.`);
   }
 }

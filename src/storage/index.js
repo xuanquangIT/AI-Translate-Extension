@@ -6,7 +6,13 @@
 
 export { initializeStorage, PROVIDER_MIGRATION_VERSION } from './migrations.js';
 export { isModelSelectable, isProviderReady, normalizeProvider, normalizeProviders } from './normalize.js';
-export { loadSettings, loadSettingsWithSession, saveDefaultSettings, saveSessionSettings } from './settings.js';
+export {
+  loadContentSettings,
+  loadSettings,
+  loadSettingsWithSession,
+  saveDefaultSettings,
+  saveSessionSettings
+} from './settings.js';
 export { getAutoSelectedModel, getProviders, removeProvider, saveProvider } from './providers.js';
 export { getFavoriteModels, toggleFavoriteModel } from './favorites.js';
 export {
@@ -18,3 +24,4 @@ export {
   updateInstruction
 } from './instructions.js';
 export { addTranslationHistory, clearTranslationHistory, getTranslationHistory } from './history.js';
+export { isWebKit } from './durable.js';

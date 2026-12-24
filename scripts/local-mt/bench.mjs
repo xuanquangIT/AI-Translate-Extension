@@ -1,17 +1,19 @@
 /**
  * Throughput benchmark for the local MT stack started by `npm run local-mt:start`.
- *   1. llama-server directly: aggregate output tok/s at several concurrency levels.
- *   2. Through the bridge with the real extension adapter: one page batch, and a whole page sent
+ *   1. Through the bridge with the real extension adapter (default): one page batch, and a whole page sent
  *      the way the content script does (batches of ≤ 2500 chars, 2 in flight).
+ *   2. Optional direct tok/s: an independently started benchmark-only llama-server with an explicit API key.
  *
- * Usage: node scripts/local-mt/bench.mjs [--port 37813] [--llama-port 37814] [--levels 1,4,8,16,32] [--target vi]
+ * Usage: node scripts/local-mt/bench.mjs [--port 37813] [--model ID] [--target vi]
+ * Add --raw --llama-port PORT --levels 1,4,8,16,32 with LINGOFLUX_BENCH_API_KEY only for a separate upstream.
  */
 
 import { execFileSync } from 'node:child_process';
 import { translateBatchWithProvider } from '../../src/translation/translate.js';
 import { buildMtPrompt, mapWithConcurrency, segmentMaxTokens } from './lib.mjs';
 import { completionBody } from './server.mjs';
-import { BRIDGE_PORT, LLAMA_PORT } from './paths.mjs';
+import { BRIDGE_PORT } from './paths.mjs';
+import { fetchBenchJson, rawBenchConfig, rawBenchMetrics } from './bench-lib.mjs';
 
 const args = process.argv.slice(2);
 const arg = (flag, fallback) => {
@@ -19,7 +21,7 @@ const arg = (flag, fallback) => {
   return index >= 0 && args[index + 1] ? args[index + 1] : fallback;
 };
 const bridge = `http://127.0.0.1:${arg('--port', BRIDGE_PORT)}/v1`;
-const llama = `http://127.0.0.1:${arg('--llama-port', LLAMA_PORT)}`;
+const raw = rawBenchConfig(args, process.env.LINGOFLUX_BENCH_API_KEY);
 const levels = arg('--levels', '1,4,8,16,32').split(',').map(Number);
 const target = arg('--target', 'vi');
 
@@ -48,42 +50,44 @@ function vram() {
 
 async function rawTranslate(text) {
   const t0 = performance.now();
-  const response = await fetch(`${llama}/v1/chat/completions`, {
+  const data = await fetchBenchJson(`${raw.url}/v1/chat/completions`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${raw.key}` },
     body: JSON.stringify(
       completionBody(buildMtPrompt({ text, sourceLanguage: 'en', targetLanguage: target }), segmentMaxTokens(text))
     )
   });
-  const data = await response.json();
-  return {
-    ms: performance.now() - t0,
-    out: data.usage?.completion_tokens ?? 0,
-    text: data.choices?.[0]?.message?.content
-  };
+  return { ms: performance.now() - t0, ...rawBenchMetrics(data) };
 }
 
 console.log(`VRAM before: ${vram()}`);
-await rawTranslate(SENTENCES[0]); // warm-up
+if (raw) {
+  await rawTranslate(SENTENCES[0]); // warm-up
 
-console.log('\n--- llama-server direct (one segment per request) ---');
-for (const level of levels) {
-  const jobs = Array.from({ length: Math.max(level * 3, 10) }, (_, i) => SENTENCES[i % SENTENCES.length]);
-  const t0 = performance.now();
-  const results = await mapWithConcurrency(jobs, level, rawTranslate);
-  const wall = (performance.now() - t0) / 1000;
-  const out = results.reduce((sum, r) => sum + r.out, 0);
-  const avg = results.reduce((sum, r) => sum + r.ms, 0) / results.length;
-  console.log(
-    `concurrency ${String(level).padStart(2)}: ${jobs.length} req, ${out} out tok in ${wall.toFixed(2)} s ` +
-      `→ ${(out / wall).toFixed(0)} tok/s aggregate, ${(out / results.length / (avg / 1000)).toFixed(0)} tok/s per stream, ` +
-      `avg latency ${avg.toFixed(0)} ms`
-  );
+  console.log('\n--- llama-server direct (one segment per request) ---');
+  for (const level of levels) {
+    const jobs = Array.from({ length: Math.max(level * 3, 10) }, (_, i) => SENTENCES[i % SENTENCES.length]);
+    const t0 = performance.now();
+    const results = await mapWithConcurrency(jobs, level, rawTranslate);
+    const wall = (performance.now() - t0) / 1000;
+    const out = results.reduce((sum, r) => sum + r.out, 0);
+    const avg = results.reduce((sum, r) => sum + r.ms, 0) / results.length;
+    console.log(
+      `concurrency ${String(level).padStart(2)}: ${jobs.length} req, ${out} out tok in ${wall.toFixed(2)} s ` +
+        `→ ${(out / wall).toFixed(0)} tok/s aggregate, ${(out / results.length / (avg / 1000)).toFixed(0)} tok/s per stream, ` +
+        `avg latency ${avg.toFixed(0)} ms`
+    );
+  }
+  console.log(`VRAM under load: ${vram()}`);
+} else {
+  console.log('Direct benchmark skipped; managed llama-server authentication stays private.');
 }
-console.log(`VRAM under load: ${vram()}`);
 
 const provider = { id: 'local-mt', name: 'Local MT', apiType: 'openai', baseUrl: bridge, apiKey: 'local' };
-const model = (await (await fetch(`${bridge}/models`)).json()).data[0].id;
+const catalog = await fetchBenchJson(`${bridge}/models`);
+const model = arg('--model', catalog.data?.[0]?.id);
+if (!model || !catalog.data?.some((entry) => entry.id === model))
+  throw new Error('Requested benchmark model is not available.');
 const common = { provider, model, fromLang: 'en', toLang: target, systemPrompt: '', styleInstruction: '' };
 
 function makeBatch(prefix, maxChars = 2500, maxSegments = 40) {

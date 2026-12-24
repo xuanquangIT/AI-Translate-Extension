@@ -1,0 +1,6 @@
+document.querySelector('#btnRestorePage').click();
+for (let i=0;i<80;i++) {
+  if (document.querySelector('#status').textContent.includes('restored')) return true;
+  await new Promise(resolve=>setTimeout(resolve,50));
+}
+return document.querySelector('#status').textContent;

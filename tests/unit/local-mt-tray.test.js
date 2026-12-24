@@ -50,8 +50,8 @@ test('modelFile and modelId follow the quantization', () => {
   assert.equal(modelId('Q8_0'), 'gemma-4-e2b-q8_0');
 });
 
-test('start.mjs keeps model data out of host RAM', () => {
-  const start = readFileSync(new URL('../../scripts/local-mt/start.mjs', import.meta.url), 'utf8');
+test('Windows launcher keeps model data out of host RAM', () => {
+  const start = readFileSync(new URL('../../scripts/local-mt/launcher.mjs', import.meta.url), 'utf8');
   assert.match(start, /'--load-mode',\s*'none'/);
   assert.match(start, /'--cache-ram',\s*'0'/);
   assert.ok(start.includes("'--override-tensor', `token_embd=${embedDevice}`"));

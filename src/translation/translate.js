@@ -3,7 +3,7 @@
  * fallback here: orchestration lives in `src/background/translation-service.js`.
  */
 
-import { completeChat } from '../providers/index.js';
+import { assertNoCredentialEcho, completeChat } from '../providers/index.js';
 import { buildBatchTranslationRequest, buildSingleTranslationRequest, outputTokenLimit } from './prompt.js';
 import {
   parseBatchTranslationResponse,
@@ -33,7 +33,9 @@ export async function translateWithProvider({
     timeoutMs: SINGLE_TIMEOUT_MS,
     label: `${provider.name} translation`
   });
-  return validateTranslationOnlyResult(text, parseSingleTranslationResponse(raw));
+  const translation = parseSingleTranslationResponse(raw);
+  assertNoCredentialEcho(provider, translation);
+  return validateTranslationOnlyResult(text, translation);
 }
 
 export async function translateBatchWithProvider({
@@ -55,11 +57,15 @@ export async function translateBatchWithProvider({
     timeoutMs: BATCH_TIMEOUT_MS,
     label: `${provider.name} page translation`
   });
-  if (partial) return parsePartialBatchTranslationResponse(raw, segments);
-  const parsed = parseBatchTranslationResponse(
-    raw,
-    segments.map((segment) => segment.id)
-  );
+  const parsed = partial
+    ? parsePartialBatchTranslationResponse(raw, segments)
+    : parseBatchTranslationResponse(
+        raw,
+        segments.map((segment) => segment.id)
+      );
+  assertNoCredentialEcho(provider, parsed.detected_source_language);
+  for (const { text } of parsed.translations) assertNoCredentialEcho(provider, text);
+  if (partial) return parsed;
   const sourceById = new Map(segments.map((segment) => [segment.id, segment.text]));
   parsed.translations.forEach((item) => validateTranslationOnlyResult(sourceById.get(item.id), item.text));
   return parsed;

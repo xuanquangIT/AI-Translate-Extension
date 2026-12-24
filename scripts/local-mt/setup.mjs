@@ -30,6 +30,7 @@ const selection = arg('--models', readSelection());
 const cudaMajor = arg('--cuda', '13');
 const tag = arg('--tag', '');
 const skipLlama = args.includes('--skip-llama');
+const modelsDir = path.resolve(arg('--models-dir', MODELS_DIR));
 
 async function download(url, destination) {
   if (existsSync(destination)) {
@@ -134,9 +135,9 @@ async function setupLlama() {
 }
 
 async function setupModels() {
-  mkdirSync(MODELS_DIR, { recursive: true });
+  mkdirSync(modelsDir, { recursive: true });
   for (const model of parseModelSelection(selection)) {
-    const { label, url, file } = resolveModel(model, { quant, llamaPort: LLAMA_PORT });
+    const { label, url, file } = resolveModel(model, { quant, llamaPort: LLAMA_PORT, modelsDir });
     console.log(`${label}:`);
     await download(url, file);
   }
@@ -145,4 +146,4 @@ async function setupModels() {
 mkdirSync(LOCAL_MT_DIR, { recursive: true });
 if (!skipLlama) await setupLlama();
 await setupModels();
-console.log(`Done. Start with: npm run local-mt:start -- --models ${selection}`);
+console.log('Done. See docs/LOCAL_MT.md for startup flags and platform requirements.');

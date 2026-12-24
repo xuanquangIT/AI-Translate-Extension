@@ -1,7 +1,8 @@
 # Local GPU translation (Gemma 4 E2B, Index-Translate 2B)
 
-Run a small translation-capable model on your own NVIDIA GPU and use it from LingoFlux like any other provider. Page
-text never leaves the machine, and there are no rate limits or quotas.
+Run a translation model on your own GPU using NVIDIA CUDA on Windows or Metal on Apple Silicon. Configure the bridge
+as a provider in LingoFlux. Requests routed to the bridge stay on this machine. If cloud providers are configured, the
+extension can use them for fallback. Disable those profiles for local-only translation.
 
 ```text
 LingoFlux service worker
@@ -9,8 +10,8 @@ LingoFlux service worker
   ▼
 Bridge  scripts/local-mt/server.mjs   127.0.0.1:37813   routes by model id; unknown ids go to the first loaded model
   │ one request per segment, up to --parallel at once, with the model's own instruction prompt
-  ├─▶ llama-server (llama.cpp, CUDA)  127.0.0.1:37814   gemma: Google Gemma 4 E2B instruct, GGUF by Unsloth
-  └─▶ llama-server (llama.cpp, CUDA)  127.0.0.1:37815   index: Index-Translate 2B Q8_0, GGUF by IndexTeam
+  ├─▶ llama-server (llama.cpp)  127.0.0.1:37814   gemma: Google Gemma 4 E2B instruct, GGUF by Unsloth
+  └─▶ llama-server (llama.cpp)  127.0.0.1:37815   index: Index-Translate 2B Q8_0, GGUF by IndexTeam
       all layers on the GPU, continuous batching; only the selected models run (both Apache-2.0)
 ```
 
@@ -35,12 +36,18 @@ batch them. The extension itself is unchanged.
 ```sh
 npm run local-mt:setup -- --models all   # downloads into .local-mt/ (git-ignored): llama.cpp CUDA build + both GGUFs
 npm run local-mt:start -- --models all   # starts the llama-servers + bridge; keep this terminal open
-npm run local-mt:bench                   # optional: measure tok/s on your GPU
+npm run local-mt:bench                   # optional: measure through the extension adapter
 ```
 
 Downloads come from `ggml-org/llama.cpp` GitHub releases (about 650 MB with the CUDA runtime),
 `unsloth/gemma-4-E2B-it-GGUF` (Q4_K_M 3.1 GB, Q5_K_M 3.4 GB, Q6_K 4.5 GB) and `IndexTeam/Index-Translate-2B-GGUF`
 (Q8_0 2.1 GB) on Hugging Face. Nothing under `.local-mt/` or any `*.gguf` file is committed.
+
+The default throughput benchmark uses the bridge and extension adapter, optionally with `--model ID`.
+Direct token/s measurements are opt-in: start a separate benchmark-only llama-server with its own API key,
+then run `npm run local-mt:bench -- --raw --llama-port PORT` with that key in the environment variable
+`LINGOFLUX_BENCH_API_KEY`. Do not extract or reuse the private key of a managed llama-server. HTTP errors
+and malformed completions fail the benchmark instead of yielding zero throughput.
 
 Options:
 
@@ -77,8 +84,74 @@ Only one tray runs at a time. If a previous tray was killed and left the server 
 elsewhere" and Stop clears it (it only stops `node` or `llama-server` processes listening on ports 37813-37815). The
 tray can also be started from a terminal with `npm run local-mt:tray` (`-Models all` overrides the saved choice).
 
-On other systems, install `llama-server` yourself, run `npm run local-mt:setup -- --skip-llama`, and start with
-`npm run local-mt:start -- --llama-server /path/to/llama-server --embed-device none`.
+## Setup (macOS Apple Silicon)
+
+Use an existing arm64 `llama-server` built with Metal and compatible with the selected GGUF. Check that
+`/path/to/llama-server --list-devices` reports a Metal device. Use a build such as b12631 that supports
+`LLAMA_API_KEY`, `--kv-unified`, `--cache-ram`, `--no-webui`, `--cors-origins`, `--no-cors-credentials` and
+`--jinja`. The current launcher checks the executable
+architecture and uses the first Metal device reported unless you pass `--device <id>`.
+See [llama.cpp build instructions](https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md) and
+[server options](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md).
+
+Managed launches give each model a fresh bearer credential through the child environment, disable the upstream web UI
+and restrict upstream CORS to `http://localhost` without credentials. The eager bridge starts after its model probes
+confirm that the upstream rejects unauthenticated access and accepts the generated key. Standalone bridge mode serves
+manually managed upstreams and retains its existing configuration.
+
+Place an existing catalog GGUF in `.local-mt/models/` or specify its directory. For Gemma Q4_K_M the expected filename
+is `gemma-4-E2B-it-Q4_K_M.gguf`. Index expects `Index-Translate-2B.Q8_0.gguf`. Start in a terminal.
+
+```sh
+npm run local-mt:start -- --models gemma --llama-server /path/to/llama-server --models-dir /path/to/ggufs
+curl --fail http://127.0.0.1:37813/health
+curl --fail http://127.0.0.1:37813/v1/models
+```
+
+Without an explicit binary, startup looks in `.local-mt/llama/` and then on `PATH`. macOS defaults to eight
+parallel slots and 16,384 context tokens total. It uses Metal for layer offload, automatic flash attention and default
+embedding placement. These are starting settings rather than performance measurements. Keep the terminal open.
+Ctrl+C stops the bridge and the llama-server processes started by that terminal. macOS uses terminal management.
+
+Startup never fetches weights or binaries. To obtain the weights later, the explicit
+`npm run local-mt:setup -- --skip-llama --models gemma` command downloads the selected multi-GB GGUF.
+The setup script installs the llama.cpp build automatically only on Windows x64. On Apple Silicon, the official
+llama.cpp b12631 macOS arm64 archive was verified against its GitHub release SHA-256 and unpacked locally.
+
+On 2026-12-24, both existing GGUFs ran on Apple M2 Pro Metal (four parallel slots and 8,192 context tokens per
+model). A three-segment English-to-Vietnamese synthetic batch took 1.16 s on Gemma Q4_K_M and 0.88 s on Index
+Q8_0; both preserved the day, time, price and discount. This is a smoke measurement, not a throughput benchmark.
+After the managed-upstream auth fix, both models returned translations through all three Safari builds in
+isolated WebKit. Direct requests without credentials returned 401 and foreign origins returned 403 on both
+upstreams. Actual Safari then discovered both models and translated selected text and direct popup input against
+the real bridge. The detailed Safari observations are in [Testing](TESTING.md#local-mt-bridge-on-apple-silicon).
+For a repo-owned worktree, use the shared runtime and weights under the root `.local-mt/`; the local launcher
+can point to these existing files without re-downloading them.
+
+### On-demand models for Safari
+
+Run a helper in the terminal with the existing executable and GGUF directory. By default its catalog includes both
+Gemma and Index. Use `--models gemma` or `--models index` to narrow it.
+
+```sh
+npm run local-mt:start:macos -- --llama-server /path/to/llama-server --models-dir /path/to/ggufs
+curl --fail http://127.0.0.1:37813/health
+curl --fail http://127.0.0.1:37813/v1/models
+curl --fail http://127.0.0.1:37813/v1/local-mt/status
+curl --fail -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:37813/v1/local-mt/unload
+```
+
+The helper starts cold and discovers the readable catalog files. The first translation starts only its selected
+model. Requests for another model wait for active work and the previous child to exit before starting it. The
+running model gets the full parallel and context budget. A warm model stays loaded for up to 90 idle minutes
+and is also unloaded when Safari quits. The helper polls for Safari about every two seconds and can stay running
+across Safari launches. Use `--no-safari-watch` for terminal clients or automated tests.
+In Safari Settings, Local Model offers Always on while Safari is active or Auto stop after 1–720 idle minutes.
+Use `--policy-file /path/to/macos-policy.json` to share the policy across helper launches.
+The unload request cancels ongoing work and terminates the model immediately. Ctrl+C also stops the helper.
+
+Use the on-demand helper or the eager bridge on port 37813. The commands run with pre-existing files and do not
+change system services. See the [HTTP contract](CONTRACTS.md#on-demand-macos-local-mt) for readiness, status, and errors.
 
 ## Add it to LingoFlux
 
@@ -86,10 +159,17 @@ Options → add a provider:
 
 - API interface: **OpenAI-compatible**
 - Base URL: `http://127.0.0.1:37813/v1`
-- API key: any non-empty text (for example `local`); the bridge ignores it
+- API key: enter the placeholder `local`. LingoFlux omits authorization for this exact OpenAI-compatible endpoint.
 - Model: discovered automatically from `/v1/models` (`gemma-4-e2b-q4_k_m` and/or `index-translate-2b-q8_0`, whatever
   is loaded). With both loaded, pick either one in LingoFlux; a request for a model that is not loaded (or an old
   model name) goes to the first loaded model, so an existing provider keeps working after the tray switches models.
+
+For the Safari named-host build add `--provider=http://127.0.0.1` and grant that host in Safari. The fixture build
+also accepts the exact bridge URL for synthetic verification. Requests from webpages and non-loopback host headers
+are rejected by the bridge. The bridge and model processes use IPv4 loopback, intended for trusted local users and apps.
+
+A healthy `/health` checks every configured upstream. A reachable but unready upstream produces HTTP 503 from
+the health endpoint. Translation timeouts return HTTP 504. The bridge does not log request text or authorization headers.
 
 ## Why Gemma 4 E2B
 
@@ -196,3 +276,28 @@ broken (its `<vi>` tag splits into three tokens and output degenerates).
 - Custom system prompts and style preferences from LingoFlux are not applied; the bridge uses each model's own fixed
   prompt (`buildMtPrompt` in `scripts/local-mt/lib.mjs` for Gemma, `buildIndexTranslatePrompt` in
   `scripts/local-mt/models.mjs` for Index-Translate).
+
+### macOS background helper (optional, per-user)
+
+The lazy helper can remain registered as a lightweight user LaunchAgent; it does not load model weights at login.
+It watches Safari and holds only the model requested by an actual translation. No root privileges or downloads
+are used. The helper executable source is copied into an immutable commit-specific snapshot under the primary
+checkout's `.local-mt/agent/releases/`, so removing a merged feature worktree will not break the service.
+Model files, the already installed arm64 runtime and the saved idle policy remain in the primary `.local-mt/`.
+
+From the clean feature worktree, use an existing Node 22+ runtime (e.g. the ChatGPT desktop app's bundled Node):
+
+```sh
+node scripts/local-mt/agent-macos.mjs prepare # build a local LaunchAgent plist without registering it
+node scripts/local-mt/agent-macos.mjs install # register the exact per-user helper and start it
+node scripts/local-mt/agent-macos.mjs status
+node scripts/local-mt/agent-macos.mjs stop    # stop the helper for this session
+node scripts/local-mt/agent-macos.mjs remove  # unregister the helper; keep models, policy, and snapshots
+```
+
+The installer refuses a conflicting unregistered service on the bridge port, checks Git cleanliness, validates the
+plist and retains source snapshots for rollback. It registers only its own label in the logged-in user's GUI
+domain. Approve macOS background item permission if required. Model residency can then be changed from the
+extension's Local Model Settings; Release RAM frees the model but leaves the tiny helper ready for the next
+translation. Removing the helper is separate from releasing RAM. Reinstall the helper after a verified source
+update to switch its immutable snapshot.

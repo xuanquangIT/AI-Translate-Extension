@@ -1,0 +1,11 @@
+const send = (type, payload) => chrome.runtime.sendMessage({type, payload});
+const bridge = await send('SAVE_PROVIDER', {
+  name: 'Local bridge', baseUrl: 'http://127.0.0.1:37813/v1', apiKey: 'local'
+});
+if (!bridge.ok) return 'Local MT profile could not be saved';
+const catalog = await send('GET_PROVIDER_MODEL_OPTIONS', {providerId: bridge.provider.id});
+if (!catalog.models?.some(model => model.id === 'fixture-local')) return 'Local MT discovery failed: ' + (catalog.error || 'missing model');
+const mt = await send('TRANSLATE_TEXT', {
+  text:'Local model sample', model:'fixture-local', modelProvider:bridge.provider.id
+});
+return mt.translation === 'Bản dịch cục bộ.' && (await send('REMOVE_PROVIDER', {id:bridge.provider.id})).ok;

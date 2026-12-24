@@ -1,9 +1,10 @@
+import { durable } from './durable.js';
 /**
- * Settings read/write. Durable defaults live in `chrome.storage.local`; popup
+ * Settings read/write. Durable defaults use the protected profile; popup
  * overrides live in `chrome.storage.session` and reset with the browser session.
  */
 
-import { DEFAULTS } from '../shared/config.js';
+import { DEFAULTS, LIMITS } from '../shared/config.js';
 import { isProviderReady, normalizeFavoriteModels, normalizeProviders, pickAutoSelectedModel } from './normalize.js';
 
 /** Local key -> session override key. */
@@ -23,11 +24,20 @@ const DEFAULT_SETTINGS_WRITABLE_KEYS = Object.freeze([
   'rememberKey',
   'translationDisplayMode',
   'systemPrompt',
-  'enableSelection'
+  'enableSelection',
+  'ttsVoice',
+  'ttsRate'
 ]);
 
+/** Read-aloud speed clamped to LIMITS; anything unparsable falls back to the default. */
+function normalizeTtsRate(value) {
+  const rate = Number(value);
+  if (!Number.isFinite(rate) || rate <= 0) return DEFAULTS.ttsRate;
+  return Math.min(LIMITS.TTS_MAX_RATE, Math.max(LIMITS.TTS_MIN_RATE, Math.round(rate * 100) / 100));
+}
+
 export async function loadSettings() {
-  const stored = await chrome.storage.local.get(Object.keys(DEFAULTS));
+  const stored = await durable().get(Object.keys(DEFAULTS));
   return {
     ...DEFAULTS,
     ...stored,
@@ -38,6 +48,17 @@ export async function loadSettings() {
 }
 
 /** Local defaults merged with session overrides. Falls back to an auto-selected provider when the chosen one is not ready. */
+/** Non-secret settings the content script needs; request no other profile fields. */
+export async function loadContentSettings() {
+  const stored = await durable().get(['enableSelection', 'translationDisplayMode', 'ttsVoice', 'ttsRate']);
+  return {
+    enableSelection: stored.enableSelection !== false,
+    translationDisplayMode: stored.translationDisplayMode === 'replace' ? 'replace' : DEFAULTS.translationDisplayMode,
+    ttsVoice: String(stored.ttsVoice || ''),
+    ttsRate: normalizeTtsRate(stored.ttsRate ?? DEFAULTS.ttsRate)
+  };
+}
+
 export async function loadSettingsWithSession() {
   const defaults = await loadSettings();
   const session = await chrome.storage.session.get(Object.values(SESSION_KEY_MAP));
@@ -63,7 +84,7 @@ export async function saveSessionSettings(patch) {
     if (key in input) sessionPatch[sessionKey] = input[key];
   }
   if (Object.keys(sessionPatch).length) await chrome.storage.session.set(sessionPatch);
-  if ('rememberKey' in input) await chrome.storage.local.set({ rememberKey: Boolean(input.rememberKey) });
+  if ('rememberKey' in input) await durable().set({ rememberKey: Boolean(input.rememberKey) });
 }
 
 export async function saveDefaultSettings(patch) {
@@ -72,7 +93,9 @@ export async function saveDefaultSettings(patch) {
   for (const key of DEFAULT_SETTINGS_WRITABLE_KEYS) {
     if (key in input) clean[key] = input[key];
   }
-  await chrome.storage.local.set(clean);
+  if ('ttsRate' in clean) clean.ttsRate = normalizeTtsRate(clean.ttsRate);
+  if ('ttsVoice' in clean) clean.ttsVoice = String(clean.ttsVoice || '').slice(0, LIMITS.TTS_VOICE_MAX_CHARS);
+  await durable().set(clean);
 }
 
 export async function clearSessionModelSelection() {

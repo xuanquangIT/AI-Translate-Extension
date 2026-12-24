@@ -1,16 +1,27 @@
 /**
  * Builds the unpacked extension into dist/ (a verbatim copy of src/) and, with
  * --zip, a release archive lingoflux-v<version>.zip at the repository root.
+ * --safari builds an unpacked localhost preview in dist-safari/.
  * src/ needs no compilation: it is plain MV3 JavaScript.
  */
 
-import { cpSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import {
+  readInteractiveSafariManifest,
+  readLocalSafariManifest,
+  readSafariManifest,
+  root,
+  srcDir
+} from './lib/source-files.mjs';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const srcDir = path.join(root, 'src');
-const distDir = path.join(root, 'dist');
+const local = process.argv.includes('--safari-local');
+const interactive = process.argv.includes('--safari-interactive');
+const safari = local || interactive || process.argv.includes('--safari');
+const distDir = path.join(
+  root,
+  interactive ? 'dist-safari-interactive' : local ? 'dist-safari-local' : safari ? 'dist-safari' : 'dist'
+);
 
 /** Files never shipped in the package. */
 const EXCLUDED = [/\.md$/i, /(^|[\\/])\.DS_Store$/, /(^|[\\/])Thumbs\.db$/];
@@ -20,7 +31,9 @@ function copySource() {
   mkdirSync(distDir, { recursive: true });
   cpSync(srcDir, distDir, {
     recursive: true,
-    filter: (source) => !EXCLUDED.some((pattern) => pattern.test(source))
+    // Never expose the Chromium host grants while Safari reloads the directory.
+    filter: (source) =>
+      !(safari && source === path.join(srcDir, 'manifest.json')) && !EXCLUDED.some((pattern) => pattern.test(source))
   });
 }
 
@@ -45,7 +58,29 @@ async function createZip() {
 
 async function build() {
   if (!existsSync(path.join(srcDir, 'manifest.json'))) throw new Error('src/manifest.json not found.');
+  if (safari && process.argv.includes('--zip')) throw new Error('Safari preview is unpacked only.');
+  const origins = (flag) =>
+    process.argv.filter((arg) => arg.startsWith(flag + '=')).map((arg) => arg.slice(flag.length + 1));
+  const manifest = interactive
+    ? readInteractiveSafariManifest()
+    : local
+      ? readLocalSafariManifest(origins('--site'), origins('--provider'))
+      : safari
+        ? readSafariManifest()
+        : null;
   copySource();
+  if (safari) {
+    const popup = path.join(distDir, 'pages/popup/popup.html');
+    const html = readFileSync(popup, 'utf8');
+    writeFileSync(
+      popup,
+      html.replace(
+        '<link rel="stylesheet" href="popup.css" />',
+        '<link rel="stylesheet" href="popup.css" />\n    <link rel="stylesheet" href="popup-safari.css" />'
+      )
+    );
+  }
+  if (manifest) writeFileSync(path.join(distDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
   console.log(`Built ${path.relative(root, distDir)}/ from src/`);
   if (process.argv.includes('--zip')) await createZip();
 }

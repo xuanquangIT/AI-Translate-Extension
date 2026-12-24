@@ -4,6 +4,7 @@ import { listProviderModels } from '../providers/index.js';
 import { LIMITS } from '../shared/config.js';
 import { toFavoriteModelKey } from '../shared/model-keys.js';
 import { getFavoriteModels, getProviders, isModelSelectable, isProviderReady } from '../storage/index.js';
+import { requireProviderAccess } from './access.js';
 import { storageReady } from './storage-ready.js';
 
 const CATALOG_KEY = 'providerModelCatalog';
@@ -32,6 +33,7 @@ async function discoverModels(provider, catalog, errors, force) {
     return cached.models;
   }
   try {
+    await requireProviderAccess(provider);
     const models = await listProviderModels(provider);
     catalog[provider.id] = { at: Date.now(), models };
     return models;
@@ -44,7 +46,7 @@ async function discoverModels(provider, catalog, errors, force) {
 }
 
 async function readCatalog() {
-  const session = await chrome.storage.session.get([CATALOG_KEY]);
+  const session = await chrome.storage.session.get([CATALOG_KEY]).catch(() => ({}));
   return session[CATALOG_KEY] || {};
 }
 
@@ -62,7 +64,7 @@ export async function getAvailableModels({ force = false } = {}) {
   const results = await Promise.all(
     providers.map(async (provider) => mergeModels(provider, await discoverModels(provider, catalog, errors, force)))
   );
-  await chrome.storage.session.set({ [CATALOG_KEY]: catalog });
+  await chrome.storage.session.set({ [CATALOG_KEY]: catalog }).catch(() => {});
 
   const favoriteSet = new Set(favorites);
   const models = results
@@ -92,7 +94,7 @@ export async function getProviderModelOptions({ providerId, force = false } = {}
   const catalog = await readCatalog();
   const errors = {};
   const discovered = await discoverModels(provider, catalog, errors, force);
-  await chrome.storage.session.set({ [CATALOG_KEY]: catalog });
+  await chrome.storage.session.set({ [CATALOG_KEY]: catalog }).catch(() => {});
 
   const result = {
     models: mergeModels(provider, discovered, { selectedOnly: false }).map(({ id, label }) => ({ id, name: label })),
@@ -104,8 +106,8 @@ export async function getProviderModelOptions({ providerId, force = false } = {}
 
 /** Drops one provider's cached catalog, or all of them when `providerId` is empty. */
 export async function invalidateProviderCatalog(providerId) {
-  const { [CATALOG_KEY]: catalog = {} } = await chrome.storage.session.get([CATALOG_KEY]);
+  const { [CATALOG_KEY]: catalog = {} } = await chrome.storage.session.get([CATALOG_KEY]).catch(() => ({}));
   if (providerId) delete catalog[providerId];
   else Object.keys(catalog).forEach((key) => delete catalog[key]);
-  await chrome.storage.session.set({ [CATALOG_KEY]: catalog });
+  await chrome.storage.session.set({ [CATALOG_KEY]: catalog }).catch(() => {});
 }

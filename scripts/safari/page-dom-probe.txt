@@ -1,0 +1,23 @@
+const wait = async check => {
+  for (let i=0;i<80;i++) {
+    if (check()) return true;
+    await new Promise(resolve=>setTimeout(resolve,50));
+  }
+  return false;
+};
+document.querySelector('button[title="Remove translation"]')?.click();
+const strong = document.querySelector('#sample strong');
+const below = document.querySelector('#below');
+if (!await wait(()=>strong.textContent==='Câu mẫu.')) return 'above fold';
+if (below.textContent!=='Below the fold.') return 'below fold translated early';
+for (const id of ['editor','hidden','code','skip']) {
+  if (document.getElementById(id).textContent === 'Câu mẫu.') return id;
+}
+strong.textContent = 'Select this sample sentence.';
+if (!await wait(()=>strong.textContent==='Câu mẫu.')) return 'rerender';
+const extra = document.createElement('p');
+extra.id = 'extra';
+extra.textContent = 'Below the fold.';
+below.after(extra);
+below.scrollIntoView();
+return await wait(()=> below.textContent==='Câu mẫu.' && extra.textContent==='Câu mẫu.');

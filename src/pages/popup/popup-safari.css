@@ -1,0 +1,16 @@
+/* Safari determines a toolbar popover's initial size from its document. */
+html,
+body {
+  width: 410px;
+  min-width: 410px;
+  height: 600px;
+  min-height: 600px;
+  max-width: none;
+  overflow: hidden;
+}
+
+.popup-shell {
+  height: 600px;
+  max-height: 600px;
+  overflow-y: auto;
+}

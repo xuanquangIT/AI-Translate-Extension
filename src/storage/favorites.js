@@ -1,3 +1,4 @@
+import { durable } from './durable.js';
 /** Favorite models, stored as unique `provider::model` keys, newest first. */
 
 import { toFavoriteModelKey } from '../shared/model-keys.js';
@@ -13,6 +14,6 @@ export async function toggleFavoriteModel({ model, modelProvider } = {}) {
   const current = await getFavoriteModels();
   const exists = current.includes(key);
   const favoriteModels = exists ? current.filter((item) => item !== key) : [key, ...current];
-  await chrome.storage.local.set({ favoriteModels });
+  await durable().set({ favoriteModels });
   return { favoriteModels, isFavorite: !exists };
 }

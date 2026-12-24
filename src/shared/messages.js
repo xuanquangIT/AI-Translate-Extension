@@ -8,7 +8,10 @@
 
 /** Messages handled by the background service worker (`src/background/router.js`). */
 export const BACKGROUND_MESSAGES = Object.freeze({
+  CONTROL_LOCAL_MT: 'CONTROL_LOCAL_MT',
   GET_SETTINGS: 'GET_SETTINGS',
+  GET_CONTENT_SETTINGS: 'GET_CONTENT_SETTINGS',
+  CHANGE_SAFARI_SITE: 'CHANGE_SAFARI_SITE',
   SAVE_SETTINGS: 'SAVE_SETTINGS',
   SAVE_DEFAULT_SETTINGS: 'SAVE_DEFAULT_SETTINGS',
   GET_PROVIDERS: 'GET_PROVIDERS',
@@ -35,6 +38,7 @@ export const BACKGROUND_MESSAGES = Object.freeze({
 /** Messages handled by the content script (`src/content/content.js`). */
 export const CONTENT_MESSAGES = Object.freeze({
   SET_SELECTION_ENABLED: 'SET_SELECTION_ENABLED',
+  SET_READ_ALOUD: 'SET_READ_ALOUD',
   SET_DISPLAY_MODE: 'SET_DISPLAY_MODE',
   SHOW_TOAST: 'SHOW_TOAST',
   GET_SELECTION: 'GET_SELECTION',

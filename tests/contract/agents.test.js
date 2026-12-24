@@ -1,7 +1,7 @@
 /** Contract: agent docs list every canonical skill/role, and every skill has valid frontmatter. */
 
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
 
 const root = new URL('../../', import.meta.url);
@@ -31,12 +31,23 @@ test('CLAUDE.md imports AGENTS.md and names every role', () => {
   for (const role of roles) assert.ok(claude.includes(`\`${role}`), `CLAUDE.md misses role ${role}`);
 });
 
-test('orchestrator protocol keeps its mandatory checkpoint and worker report fields', () => {
+test('orchestrator protocol keeps scope, bounded delegation and worker report fields', () => {
   const orchestrate = read('.agents/skills/orchestrate/SKILL.md');
-  assert.match(orchestrate, /Checkpoint \(mandatory\)/);
-  assert.match(orchestrate, /Spawn nothing until the user approves/);
+  assert.match(orchestrate, /Scope and preflight/);
+  assert.match(orchestrate, /actions listed as ask-first in AGENTS\.md/);
+  assert.match(orchestrate, /before and after any metered worker/);
+  assert.match(orchestrate, /Never edit a running worker's/);
   const worker = read('.agents/skills/worker/SKILL.md');
   for (const field of ['STATUS:', 'TASK:', 'BRANCH:', 'CHANGED:', 'TESTS:', 'DECISIONS:', 'BLOCKER/NEXT:']) {
     assert.ok(worker.includes(field), `worker report misses ${field}`);
+  }
+});
+
+test('canonical skill relative references resolve in the repository', () => {
+  for (const skill of skills) {
+    const file = new URL(`.agents/skills/${skill}/SKILL.md`, root);
+    for (const match of readFileSync(file, 'utf8').matchAll(/\]\((\.\.?\/[^)#]+)(?:#[^)]*)?\)/g)) {
+      assert.ok(existsSync(new URL(match[1], file)), `${skill}: missing link ${match[1]}`);
+    }
   }
 });

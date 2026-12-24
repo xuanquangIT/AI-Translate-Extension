@@ -124,7 +124,10 @@ body {
   padding: 0 13px;
   background: #fff;
   color: #31425c;
-  font: 720 12px/1 inherit;
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1;
+  font-weight: 720;
   cursor: pointer;
   transition:
     background 0.15s,
@@ -359,7 +362,9 @@ textarea {
   padding: 9px 10px;
   background: #fff;
   color: #172033;
-  font: 13px/1.45 inherit;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.45;
   outline: none;
   transition:
     border-color 0.16s,
@@ -463,4 +468,112 @@ fieldset {
     flex: 1;
     min-width: 180px;
   }
+}
+kbd {
+  display: inline-block;
+  min-width: 18px;
+  padding: 0 5px;
+  border: 1px solid #c9d3e2;
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: #f6f8fb;
+  color: #243248;
+  font:
+    700 11px/16px ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  text-align: center;
+}
+
+:where(button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid #538be4;
+  outline-offset: 2px;
+}
+select {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    color: #e8effc;
+  }
+  body {
+    background: #111827;
+  }
+  .card,
+  .provider-item,
+  .instruction-row,
+  .model-list,
+  .editor,
+  .prompt {
+    background: #182338;
+    border-color: #465773;
+  }
+  :is(input, select, textarea, .button.secondary, .button.ghost, .tag, kbd) {
+    background: #25324a;
+    color: #e8effc;
+    border-color: #465773;
+  }
+  :is(.model-item:hover, .button.secondary:hover) {
+    background: #33435e;
+  }
+  :is(
+    .page-header .subtle,
+    .section-heading p,
+    .hint,
+    .model-id,
+    .model-status,
+    .model-name,
+    .model-empty,
+    .provider-meta,
+    .instruction-text,
+    .field-grid > label
+  ) {
+    color: #c4d1e7;
+  }
+  .section-heading h2,
+  .card > h2,
+  .editor-heading h3,
+  .model-panel > summary,
+  .field-grid fieldset legend,
+  .field-grid .radio {
+    color: #e8effc;
+  }
+  .model-panel-summary,
+  .model-item.locked,
+  .button.ghost {
+    color: #c4d1e7;
+  }
+  .model-panel,
+  .model-item + .model-item {
+    border-color: #465773;
+  }
+  .hint.attention {
+    color: #f8d28f;
+  }
+  .status {
+    color: #87deb9;
+  }
+  :is(.status.error, .model-status.error, .danger) {
+    color: #ffaca6;
+  }
+}
+
+/* Local model controls stay adjacent to provider settings. */
+.local-mt-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 18px;
+}
+.local-mt-actions :is(.status, .form-actions) {
+  margin: 0;
+}
+.local-mt-actions .form-actions {
+  flex-wrap: wrap;
 }

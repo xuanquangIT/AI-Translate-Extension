@@ -5,6 +5,8 @@
 
 import { initializeStorage } from '../storage/index.js';
 
-export const storageReady = initializeStorage().catch((error) =>
-  console.warn('[LingoFlux] storage initialization failed', error)
-);
+export const storageReady = initializeStorage().catch(() => {
+  throw new Error('Secure profile storage is unavailable. Reload the extension.');
+});
+// Startup may fail before the first event. Callers still await the rejected promise.
+storageReady.catch(() => {});

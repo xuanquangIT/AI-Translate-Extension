@@ -1,0 +1,5 @@
+const sample = document.querySelector('#sample');
+const replacement = sample.querySelector('.lingoflux-replaced');
+if (!replacement || !replacement.textContent.includes('Câu mẫu.') || sample.querySelector('strong')) return 'replacement';
+replacement.querySelector('button[title="Restore original text"]').click();
+return sample.querySelector('strong[data-original="yes"]')?.textContent === 'Select this sample sentence.';

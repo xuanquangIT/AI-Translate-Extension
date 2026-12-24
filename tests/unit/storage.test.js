@@ -108,6 +108,17 @@ describe('settings', () => {
     assert.equal('providers' in chrome.storage.local.data, false);
     assert.equal('apiKey' in chrome.storage.local.data, false);
   });
+
+  test('saveDefaultSettings stores read-aloud voice and clamps its speed', async () => {
+    await storage.saveDefaultSettings({ ttsVoice: 'Microsoft Aria Online (Natural)', ttsRate: 9 });
+    assert.equal(chrome.storage.local.data.ttsVoice, 'Microsoft Aria Online (Natural)');
+    assert.equal(chrome.storage.local.data.ttsRate, 2);
+    await storage.saveDefaultSettings({ ttsVoice: null, ttsRate: 'fast' });
+    assert.equal(chrome.storage.local.data.ttsVoice, '');
+    assert.equal(chrome.storage.local.data.ttsRate, 1);
+    await storage.saveDefaultSettings({ ttsRate: 0.1 });
+    assert.equal(chrome.storage.local.data.ttsRate, 0.5);
+  });
 });
 
 describe('providers and favorites', () => {

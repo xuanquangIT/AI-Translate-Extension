@@ -48,6 +48,7 @@ The archive is for unpacked installation until official browser-store listings a
 ## What it does
 
 - Translate a selection with the floating action, context menu, popup, or the `T` key.
+- Read a selection aloud with the `R` key using the browser's built-in voices (Microsoft voices on Windows/Edge); pick the voice and speed in the popup or Options.
 - Display a translation in a non-destructive badge or replace the selection with a restore action.
 - Translate visible webpage text while excluding forms, code blocks, hidden content, and LingoFlux UI.
 - Connect multiple named OpenAI-compatible or Anthropic-compatible provider profiles.
@@ -59,13 +60,13 @@ The archive is for unpacked installation until official browser-store listings a
 
 ## Trust and privacy at a glance
 
-| Question                                     | Answer                                                                                                                                                           |
-| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Does LingoFlux operate a translation server? | No. Requests go directly from the extension to the provider endpoint you configure.                                                                              |
-| Is there telemetry or advertising?           | No developer-controlled analytics, telemetry, advertising, or tracking is present.                                                                               |
-| Where are credentials stored?                | In `chrome.storage.local` in the current browser profile. Browser local storage is not a password vault; use a scoped provider key.                              |
-| What leaves the browser?                     | When you request a translation or model refresh, the relevant text, prompt/settings, model request, and provider credential are sent to the configured endpoint. |
-| Why does it request access to webpages?      | To read user-selected or requested page text and insert the translation. LingoFlux does not translate in the background without a user action.                   |
+| Question                                     | Answer                                                                                                                                                                             |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Does LingoFlux operate a translation server? | No. Requests go directly from the extension to the provider endpoint you configure.                                                                                                |
+| Is there telemetry or advertising?           | No developer-controlled analytics, telemetry, advertising, or tracking is present.                                                                                                 |
+| Where are credentials stored?                | Chromium uses trusted extension storage. The Safari [local preview](docs/TESTING.md#safari-macos-preview) uses extension-origin IndexedDB. Use synthetic data only in the preview. |
+| What leaves the browser?                     | When you request a translation or model refresh, the relevant text, prompt/settings, model request, and provider credential are sent to the configured endpoint.                   |
+| Why does it request access to webpages?      | To read user-selected or requested page text and insert the translation. LingoFlux does not translate in the background without a user action.                                     |
 
 Read the full [privacy policy](PRIVACY.md), [security policy](SECURITY.md), and [runtime architecture](docs/ARCHITECTURE.md) before using the extension with sensitive content.
 
@@ -91,6 +92,9 @@ For active development, you may load `src` directly and reload the extension aft
 
 ## Configure a provider
 
+For the interactive Safari build, use Options to allow a website and grant a provider host when saving its profile.
+See the [Safari setup and permission checks](docs/TESTING.md#safari-interactive-build).
+
 Open **Settings**, then create a provider profile:
 
 | Compatibility        | Typical base URL             | Translation endpoint |
@@ -111,6 +115,8 @@ Use HTTPS endpoints for remote providers. The endpoint operator controls its own
 3. The result appears as a badge or replaces the selection, depending on the configured display mode.
 
 The `T` shortcut is ignored while typing in editable fields and when modifier, repeat, or composition events are active.
+
+To hear a selection, press `R` instead. Press `R` again or `Esc` to stop. Choose a voice (Auto matches the text's language and prefers local voices on Safari and Microsoft voices on Chromium) and speed from the popup's **Read-aloud voice** row (▶ plays a sample) or under **Read aloud** in Options.
 
 ### Direct and full-page translation
 

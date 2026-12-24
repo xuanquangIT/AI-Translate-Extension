@@ -80,16 +80,26 @@ export function cleanModelOutput(text) {
 }
 
 /** Runs `fn` over `items` with at most `limit` calls in flight, keeping input order. */
-export async function mapWithConcurrency(items, limit, fn) {
+export async function mapWithConcurrency(items, limit, fn, drainOnError = false) {
   const results = new Array(items.length);
   let next = 0;
+  let failed = false;
   const workers = Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, async () => {
-    while (next < items.length) {
+    while (!failed && next < items.length) {
       const index = next++;
       results[index] = await fn(items[index], index);
     }
   });
-  await Promise.all(workers);
+  try {
+    await Promise.all(workers);
+  } catch (error) {
+    if (drainOnError) {
+      failed = true;
+      // Drain sibling calls before releasing the model lease.
+      await Promise.allSettled(workers);
+    }
+    throw error;
+  }
   return results;
 }
 
@@ -110,7 +120,13 @@ export function segmentMaxTokens(text) {
  * `{ text, completionTokens, promptTokens }`. Returns the exact JSON content the extension expects.
  * `buildPrompt` is the model's own instruction format (scripts/local-mt/models.mjs); it defaults to buildMtPrompt.
  */
-export async function translateEnvelope(envelope, translateText, concurrency = 16, buildPrompt = buildMtPrompt) {
+export async function translateEnvelope(
+  envelope,
+  translateText,
+  concurrency = 16,
+  buildPrompt = buildMtPrompt,
+  drainOnError = false
+) {
   const run = async (text) => {
     if (!text.trim()) return { text, completionTokens: 0, promptTokens: 0 };
     const prompt = buildPrompt({
@@ -130,7 +146,12 @@ export async function translateEnvelope(envelope, translateText, concurrency = 1
     };
   }
 
-  const results = await mapWithConcurrency(envelope.segments, concurrency, (segment) => run(segment.text));
+  const results = await mapWithConcurrency(
+    envelope.segments,
+    concurrency,
+    (segment) => run(segment.text),
+    drainOnError
+  );
   return {
     content: JSON.stringify({
       translations: envelope.segments.map((segment, index) => ({ id: segment.id, text: results[index].text }))

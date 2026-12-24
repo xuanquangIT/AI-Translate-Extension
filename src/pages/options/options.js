@@ -1,11 +1,15 @@
 /**
- * Options page: provider profiles, persistent translation defaults, system
- * prompt, and reusable preferences. All writes go through the background router.
+ * Options page: provider profiles, persistent translation defaults, read-aloud
+ * voice, system prompt, and reusable preferences. All writes go through the background router.
  */
 
 import { API_TYPE_LABELS, API_TYPES } from '../../shared/config.js';
+import { isLocalMt } from '../../shared/local-mt.js';
+import { localMtControls } from '../shared/local-mt-controls.js';
 import { BACKGROUND_MESSAGES as M } from '../../shared/messages.js';
-import { $, fillLanguageSelects, setStatus as renderStatus, textElement } from '../shared/dom.js';
+import { SAFARI_INTERACTIVE_NAME, safariHost } from '../../shared/safari-access.js';
+import { extensionCall } from '../../shared/extension-call.js';
+import { $, addOption, fillLanguageSelects, setStatus as renderStatus, textElement } from '../shared/dom.js';
 import {
   countSelection,
   createSelection,
@@ -18,7 +22,8 @@ import {
   setChecked
 } from '../shared/model-checklist.js';
 import { isFavoriteSelection, renderModelOptions, selectedModel } from '../shared/model-picker.js';
-import { request } from '../shared/runtime.js';
+import { broadcastReadAloud, request, send } from '../shared/runtime.js';
+import { onVoicesChanged, renderVoiceSelect, speakSample } from '../shared/voices.js';
 
 /**
  * `panels` holds the per-provider model checklist state (it survives re-rendering the provider
@@ -29,10 +34,17 @@ const views = new Map();
 
 const message = (text, isError = false) => renderStatus($('status'), text, isError);
 const currentModel = () => selectedModel($('model'));
-const maskKey = (value) => (value ? `••••${value.slice(-4)}` : 'No key');
+const interactiveSafari = chrome.runtime.getManifest?.().short_name === SAFARI_INTERACTIVE_NAME;
+
+async function requestSafariPermission(url, options) {
+  const { pattern } = safariHost(url, options);
+  if (!(await extensionCall(chrome.runtime, chrome.permissions, 'request', { origins: [pattern] })))
+    throw new Error('Safari did not grant access. Check the website permission in Safari Settings.');
+}
+
 const providerById = (id) => state.providers.find((provider) => provider.id === id);
 const manualIdsOf = (id) => providerById(id)?.manualModels || [];
-const isReadyProvider = (provider) => provider.enabled !== false && Boolean(provider.baseUrl && provider.apiKey);
+const isReadyProvider = (provider) => provider.enabled !== false && Boolean(provider.baseUrl && provider.hasApiKey);
 
 function actionButton(label, handler) {
   const button = document.createElement('button');
@@ -108,7 +120,7 @@ async function reloadModelPicker() {
 
 async function toggleFavorite() {
   const selected = currentModel();
-  const result = await chrome.runtime.sendMessage({ type: M.TOGGLE_FAVORITE_MODEL, payload: selected });
+  const result = await send({ type: M.TOGGLE_FAVORITE_MODEL, payload: selected });
   if (!result?.ok) return message(result?.error || 'Unable to change favorite.', true);
   state.favorites = result.favoriteModels || [];
   return renderModels(selected.model, selected.modelProvider);
@@ -294,7 +306,7 @@ async function saveModelSelection(providerId) {
         name: provider.name,
         apiType: provider.apiType,
         baseUrl: provider.baseUrl,
-        apiKey: provider.apiKey,
+
         enabled: provider.enabled,
         manualModels: provider.manualModels || [],
         enabledModels
@@ -422,7 +434,7 @@ function providerRow(provider) {
   const info = document.createElement('div');
   info.className = 'provider-info';
   const apiLabel = API_TYPE_LABELS[provider.apiType] || API_TYPE_LABELS[API_TYPES.OPENAI];
-  const meta = `${apiLabel} · ${provider.baseUrl} · ${maskKey(provider.apiKey)} · ${provider.manualModels?.length || 0} manual models`;
+  const meta = `${apiLabel} · ${provider.baseUrl} · ${provider.hasApiKey ? 'Key saved' : 'No key'} · ${provider.manualModels?.length || 0} manual models`;
   info.append(textElement('div', 'provider-name', provider.name), textElement('div', 'provider-meta', meta));
 
   const tag = textElement('span', 'tag', provider.enabled === false ? 'Disabled' : 'Ready');
@@ -481,6 +493,7 @@ async function loadProviders() {
   const result = await request(M.GET_PROVIDERS, undefined, 'Unable to load providers.');
   state.providers = result.providers || [];
   renderProviders();
+  refreshLocalMt();
 }
 
 function openProviderForm(provider = null) {
@@ -490,7 +503,10 @@ function openProviderForm(provider = null) {
   $('providerName').value = provider?.name || '';
   $('providerApiType').value = provider?.apiType || API_TYPES.OPENAI;
   $('providerBaseUrl').value = provider?.baseUrl || '';
-  $('providerApiKey').value = provider?.apiKey || '';
+  const key = $('providerApiKey');
+  key.value = '';
+  key.required = !provider?.hasApiKey;
+  key.placeholder = provider?.hasApiKey ? 'Leave blank to keep current key' : 'Enter API key';
   $('providerManualModels').value = (provider?.manualModels || []).join('\n');
   $('providerName').focus();
 }
@@ -507,7 +523,7 @@ function providerFormPayload() {
     name: $('providerName').value,
     apiType: $('providerApiType').value,
     baseUrl: $('providerBaseUrl').value,
-    apiKey: $('providerApiKey').value,
+    ...($('providerApiKey').value && { apiKey: $('providerApiKey').value }),
     manualModels: $('providerManualModels')
       .value.split(/[\n,]/)
       .map((value) => value.trim())
@@ -520,7 +536,9 @@ function providerFormPayload() {
  * never sends `enabledModels`, so editing keeps the stored selection; a new provider starts empty.
  */
 async function saveProvider(refresh = false) {
+  if (interactiveSafari && !$('providerForm').reportValidity()) return;
   const payload = providerFormPayload();
+  if (interactiveSafari) await requestSafariPermission(payload.baseUrl, { provider: true });
   const before = state.providers.find((item) => item.id === payload.id);
   const result = await request(M.SAVE_PROVIDER, payload, 'Unable to save provider.');
   const providerId = result.provider.id;
@@ -530,7 +548,7 @@ async function saveProvider(refresh = false) {
   const sameSource =
     Boolean(before) &&
     before.baseUrl === result.provider.baseUrl &&
-    before.apiKey === result.provider.apiKey &&
+    !payload.apiKey &&
     before.apiType === result.provider.apiType &&
     JSON.stringify(before.manualModels || []) === JSON.stringify(result.provider.manualModels || []);
   const keepTicks = sameSource && panelChanged(providerId);
@@ -557,7 +575,7 @@ async function saveProvider(refresh = false) {
 
 async function removeProvider(provider) {
   if (!confirm(`Remove ${provider.name}? This only removes its local configuration.`)) return;
-  const result = await chrome.runtime.sendMessage({ type: M.REMOVE_PROVIDER, payload: { id: provider.id } });
+  const result = await send({ type: M.REMOVE_PROVIDER, payload: { id: provider.id } });
   if (!result?.ok) return message(result?.error || 'Unable to remove provider.', true);
   state.panels.delete(provider.id);
   await loadProviders();
@@ -576,10 +594,34 @@ async function saveDefaults() {
     translationDisplayMode: mode,
     systemPrompt: $('systemPrompt').value.trim()
   };
-  const result = await chrome.runtime.sendMessage({ type: M.SAVE_DEFAULT_SETTINGS, payload });
+  const result = await send({ type: M.SAVE_DEFAULT_SETTINGS, payload });
   if (!result?.ok) return message(result?.error || 'Unable to save defaults.', true);
-  await chrome.runtime.sendMessage({ type: M.SAVE_SETTINGS, payload });
+  await send({ type: M.SAVE_SETTINGS, payload });
   return message('Translation defaults saved.');
+}
+
+// ---------------------------------------------------------------- read aloud
+
+function renderVoices() {
+  const preferredLangs = [state.settings.toLang, state.settings.fromLang, navigator.language];
+  const counts = renderVoiceSelect($('ttsVoice'), { saved: state.settings.ttsVoice || '', preferredLangs });
+  $('ttsVoiceHelp').textContent = counts.total
+    ? `${counts.total} voice${counts.total === 1 ? '' : 's'} available. Auto matches the text language when possible.`
+    : 'No voices reported by the browser yet.';
+}
+
+async function saveReadAloud() {
+  const payload = { ttsVoice: $('ttsVoice').value, ttsRate: Number($('ttsRate').value) };
+  const result = await send({ type: M.SAVE_DEFAULT_SETTINGS, payload });
+  if (!result?.ok) return message(result?.error || 'Unable to save read-aloud settings.', true);
+  Object.assign(state.settings, payload);
+  await broadcastReadAloud(payload);
+  return message('Read-aloud settings saved.');
+}
+
+function testVoice() {
+  if (!speakSample($('ttsVoice').value, $('ttsRate').value, state.settings.toLang, (error) => message(error, true)))
+    message('Read aloud is not supported in this browser.', true);
 }
 
 // ---------------------------------------------------------------- instructions
@@ -603,12 +645,12 @@ function instructionRow(item) {
   actions.className = 'row-actions';
   actions.append(
     actionButton(item.enabled ? 'Disable' : 'Enable', async () => {
-      await chrome.runtime.sendMessage({ type: M.TOGGLE_INSTRUCTION, payload: { id: item.id } });
+      await send({ type: M.TOGGLE_INSTRUCTION, payload: { id: item.id } });
       loadInstructions();
     }),
     actionButton('Edit', () => editInstruction(item)),
     actionButton('Remove', async () => {
-      await chrome.runtime.sendMessage({ type: M.REMOVE_INSTRUCTION, payload: { id: item.id } });
+      await send({ type: M.REMOVE_INSTRUCTION, payload: { id: item.id } });
       loadInstructions();
     })
   );
@@ -617,7 +659,7 @@ function instructionRow(item) {
 }
 
 async function loadInstructions() {
-  const result = await chrome.runtime.sendMessage({ type: M.GET_INSTRUCTIONS });
+  const result = await send({ type: M.GET_INSTRUCTIONS });
   const list = $('instructionsList');
   list.replaceChildren();
   (result?.instructions || []).forEach((item) => list.appendChild(instructionRow(item)));
@@ -633,7 +675,7 @@ function clearInstructionForm() {
 async function saveInstruction() {
   const id = $('instructionId').value;
   const payload = { id, name: $('instructionName').value || 'Preference', text: $('instructionText').value };
-  const result = await chrome.runtime.sendMessage({ type: id ? M.UPDATE_INSTRUCTION : M.ADD_INSTRUCTION, payload });
+  const result = await send({ type: id ? M.UPDATE_INSTRUCTION : M.ADD_INSTRUCTION, payload });
   if (!result?.ok) return message(result?.error || 'Unable to save preference.', true);
   clearInstructionForm();
   await loadInstructions();
@@ -644,6 +686,28 @@ async function saveInstruction() {
 
 function bindEvents() {
   const reportErrors = (fn) => (event) => fn(event).catch((error) => message(error.message, true));
+
+  if (interactiveSafari) {
+    $('safariSiteAccess').hidden = false;
+    $('safariSiteForm').addEventListener(
+      'submit',
+      reportErrors(async (event) => {
+        event.preventDefault();
+        const url = $('safariSiteOrigin').value;
+        await requestSafariPermission(url);
+        await request(M.CHANGE_SAFARI_SITE, { url });
+        message('Website enabled. Refresh an open tab if the translation shortcuts are unavailable.');
+      })
+    );
+    $('btnRemoveSafariSite').addEventListener(
+      'click',
+      reportErrors(async () => {
+        if (!$('safariSiteForm').reportValidity()) return;
+        await request(M.CHANGE_SAFARI_SITE, { url: $('safariSiteOrigin').value, remove: true });
+        message('Website translation disabled. Use Safari Settings to remove its browser permission.');
+      })
+    );
+  }
 
   $('btnNewProvider').addEventListener('click', () => openProviderForm());
   $('btnCancelProvider').addEventListener('click', closeProviderForm);
@@ -673,6 +737,10 @@ function bindEvents() {
     })
   );
   $('btnCancelInstruction').addEventListener('click', clearInstructionForm);
+  $('ttsVoice').addEventListener('change', reportErrors(saveReadAloud));
+  $('ttsRate').addEventListener('change', reportErrors(saveReadAloud));
+  $('btnTestVoice').addEventListener('click', testVoice);
+  onVoicesChanged(renderVoices);
 }
 
 async function init() {
@@ -684,10 +752,19 @@ async function init() {
   $('systemPrompt').value = state.settings.systemPrompt || '';
   const mode = state.settings.translationDisplayMode || 'badge';
   document.querySelector(`input[name="displayMode"][value="${mode}"]`).checked = true;
+  const rate = String(Number(state.settings.ttsRate) || 1);
+  if (![...$('ttsRate').options].some((option) => option.value === rate)) addOption($('ttsRate'), rate, `${rate}×`);
+  $('ttsRate').value = rate;
+  renderVoices();
   await loadProviders();
   await loadModels();
   await loadInstructions();
 }
 
+const refreshLocalMt = chrome.runtime.getURL('/').startsWith('chrome-extension://')
+  ? () => {}
+  : localMtControls(() => state.providers.some((provider) => provider.enabled && isLocalMt(provider)));
 bindEvents();
-init().catch((error) => message(error.message, true));
+init()
+  .then(() => refreshLocalMt())
+  .catch((error) => message(error.message, true));
