@@ -1,6 +1,6 @@
 {
   "name": "lingoflux-translator",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "description": "Fast browser translation with any OpenAI-compatible or Anthropic-compatible provider.",
   "author": "xuanquangIT and LingoFlux contributors",
@@ -34,6 +34,7 @@
     "smoke:webkit:local-mt": "npm run build:safari && node scripts/safari/fixture.mjs --webkit-local-mt",
     "smoke:webkit:real-local-page": "npm run build:safari && node scripts/safari/fixture.mjs --webkit-real-local-page",
     "build:zip": "node scripts/build.mjs --zip",
+    "build:zip:safari": "node scripts/build.mjs --safari-interactive --zip",
     "clean": "node scripts/clean.mjs",
     "check:syntax": "node --no-warnings --experimental-vm-modules scripts/check-syntax.mjs",
     "check:extension": "node scripts/validate-extension.mjs",

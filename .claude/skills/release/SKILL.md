@@ -15,13 +15,13 @@ the tag always needs explicit user approval.**
 1. Start from an up-to-date `main` with a clean tree. Create `chore/release-vX.Y.Z`.
 2. Choose the version with SemVer from `CHANGELOG.md` `[Unreleased]`: breaking storage/permission change → major,
    `Added` → minor, only `Fixed` → patch. Confirm with the user if unclear.
-3. Set the same version in `package.json` (`npm version X.Y.Z --no-git-tag-version`) and `src/manifest.json`.
+3. Set the same version in `package.json`, the root package entry in `package-lock.json`, and `src/manifest.json`.
 4. `CHANGELOG.md`: rename `[Unreleased]` content to `## [X.Y.Z] - YYYY-MM-DD`, leave an empty `## [Unreleased]`.
-5. `npm run verify` and `npm run build:zip`; check the ZIP name `lingoflux-vX.Y.Z.zip`.
+5. `npm run verify`, `npm run build:zip` and `npm run build:zip:safari`. Inspect both manifests and archive contents; the Safari resources ZIP is an unsigned interactive preview, not a signed app.
 6. Commit `chore(release): vX.Y.Z`, open a PR, and stop. After the PR is merged **and the user approves**:
    `git tag -a vX.Y.Z -m "LingoFlux vX.Y.Z"` on the merge commit and `git push origin vX.Y.Z`.
 7. `.github/workflows/release.yml` checks tag = package version, runs `verify`, builds the ZIP + SHA-256, and creates
-   the GitHub Release with generated notes (categories from `.github/release.yml`).
+   the GitHub Release with separate Chromium and Safari preview archives and checksums. Verify the published assets and latest tag.
 
 ## Never
 

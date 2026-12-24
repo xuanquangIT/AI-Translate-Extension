@@ -13,12 +13,15 @@ import { DEFAULTS } from '../../src/shared/config.js';
 const readJson = (file) => JSON.parse(readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8'));
 const manifest = readJson('src/manifest.json');
 const pkg = readJson('package.json');
+const lock = readJson('package-lock.json');
 const messages = readJson('src/_locales/en/messages.json');
 const contractsDoc = readFileSync(new URL('../../docs/CONTRACTS.md', import.meta.url), 'utf8');
 
 test('MV3 manifest with matching version', () => {
   assert.equal(manifest.manifest_version, 3);
   assert.equal(manifest.version, pkg.version, 'manifest and package versions must match');
+  assert.equal(lock.version, pkg.version, 'lockfile version must match');
+  assert.equal(lock.packages[''].version, pkg.version, 'lockfile root package version must match');
 });
 
 test('English locale is the default and store strings fit limits', () => {

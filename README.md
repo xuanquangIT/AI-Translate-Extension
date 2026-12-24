@@ -23,12 +23,23 @@ LingoFlux translates selected text, pasted text, or an entire page through an Op
 
 Download the latest verified package and checksum from [GitHub Releases](https://github.com/xuanquangIT/AI-Translate-Extension/releases/latest).
 
-1. Download `lingoflux-v1.3.0.zip` and extract it.
+1. Download `lingoflux-v1.4.0.zip` and extract it.
 2. Open `chrome://extensions/` or `edge://extensions/`.
 3. Enable **Developer mode**, choose **Load unpacked**, and select the extracted directory.
 4. Open **Settings** and configure your own compatible provider endpoint and scoped API key.
 
 The archive is for unpacked installation until official browser-store listings are published. Compare its SHA-256 value with the checksum attached to the release before installing.
+
+### Safari macOS preview (unsigned)
+
+Download and extract `lingoflux-safari-preview-v1.4.0.zip` after verifying its separate SHA-256 checksum.
+In Safari 26 on macOS, enable the extension developer features in Safari Settings and use **Add Temporary Extension**
+to select the extracted resources directory. Grant only the websites and provider hosts required by your settings.
+This is a temporary, unsigned Web Extension preview, not a signed macOS app, Safari App Store distribution,
+or iOS package. Safari may require owner authentication or a new temporary load after quitting or expiry.
+See [Safari testing and setup](docs/TESTING.md#safari-interactive-build).
+The macOS local helper is optional; the archive does not contain model weights, llama.cpp binaries or a LaunchAgent
+installation. See the [Local MT guide](docs/LOCAL_MT.md) and use the matching tagged source checkout for helper scripts.
 
 ## Product tour
 
@@ -132,6 +143,7 @@ The persistent custom system prompt supports `{{sourceLanguage}}` and `{{targetL
 | Google Chrome 110+      | Primary release target                                            |
 | Microsoft Edge 110+     | Primary release target                                            |
 | Other Chromium browsers | Expected to work, but not part of the current release test matrix |
+| Safari 26 on macOS      | Unsigned interactive preview; temporary extension only            |
 | Firefox                 | Not packaged or tested; no support claim is made                  |
 
 See the [technical test matrix](docs/TESTING.md) for the browser paths that require manual verification.
@@ -143,7 +155,8 @@ npm ci             # reproducible dependency install
 npm test           # credential-free unit + contract tests
 npm run lint       # ESLint (npm run lint:fix and npm run format to auto-fix)
 npm run verify     # syntax, extension validation, lint, format, tests, agent-config drift, build
-npm run build:zip  # create the store/release ZIP
+npm run build:zip         # Chromium release ZIP
+npm run build:zip:safari  # unsigned interactive Safari preview resources ZIP
 ```
 
 `npm run test:live` sends real requests to the provider configured by the `LIVE_*` variables in `.env` (see

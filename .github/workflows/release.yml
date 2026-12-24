@@ -37,16 +37,21 @@ jobs:
         run: npm run verify
       - name: Build release ZIP
         run: npm run build:zip
-      - name: Create SHA-256 checksum
+      - name: Build unsigned Safari preview ZIP
+        run: npm run build:zip:safari
+      - name: Create SHA-256 checksums
         shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
-          $zip = Get-ChildItem -LiteralPath $env:GITHUB_WORKSPACE -Filter 'lingoflux-v*.zip' | Select-Object -First 1
-          if (-not $zip) { throw 'Release ZIP was not created.' }
-          $checksumPath = "$($zip.FullName).sha256"
-          $hash = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $($zip.Name)" | Set-Content -LiteralPath $checksumPath -Encoding ascii
-          "ZIP_PATH=$($zip.FullName)" | Add-Content -LiteralPath $env:GITHUB_ENV
-          "CHECKSUM_PATH=$checksumPath" | Add-Content -LiteralPath $env:GITHUB_ENV
+          $tag = $env:TAG
+          $names = @("lingoflux-$tag.zip", "lingoflux-safari-preview-$tag.zip")
+          foreach ($name in $names) {
+            $zip = Get-Item -LiteralPath $name -ErrorAction Stop
+            $checksumPath = "$($zip.FullName).sha256"
+            $hash = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($zip.Name)" | Set-Content -LiteralPath $checksumPath -Encoding ascii
+          }
       - name: Publish GitHub release
         shell: pwsh
         env:
@@ -54,8 +59,16 @@ jobs:
           TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
         run: |
+          $assets = @(
+            "lingoflux-$env:TAG.zip",
+            "lingoflux-$env:TAG.zip.sha256",
+            "lingoflux-safari-preview-$env:TAG.zip",
+            "lingoflux-safari-preview-$env:TAG.zip.sha256"
+          )
+          $notes = "Chromium: load the extracted standard ZIP as an unpacked extension. Safari macOS: extract the separately named unsigned interactive preview and use Safari's temporary extension developer workflow. No signed macOS app, store release, local runtime or model weights are included. Verify SHA-256 before using either archive."
           if (gh release view $env:TAG --repo $env:REPO 2>$null) {
-            gh release upload $env:TAG $env:ZIP_PATH $env:CHECKSUM_PATH --clobber --repo $env:REPO
+            gh release upload $env:TAG @assets --clobber --repo $env:REPO
           } else {
-            gh release create $env:TAG $env:ZIP_PATH $env:CHECKSUM_PATH --verify-tag --generate-notes --title "LingoFlux $env:TAG" --repo $env:REPO
+            gh release create $env:TAG @assets --verify-tag --generate-notes --notes $notes --title "LingoFlux $env:TAG - Public Beta" --repo $env:REPO
           }
+          if ($LASTEXITCODE -ne 0) { throw "GitHub release publication failed." }

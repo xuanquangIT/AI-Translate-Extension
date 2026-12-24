@@ -59,7 +59,7 @@ Examples: `fix(storage): reselect a model when the selected provider is removed`
 1. `chore/release-vX.Y.Z`: bump `package.json` + `src/manifest.json`, move `CHANGELOG.md` `[Unreleased]` to the new
    version (skill: `.agents/skills/release`). Merge the PR.
 2. Tag the merge commit: `git tag -a vX.Y.Z -m "LingoFlux vX.Y.Z"` and `git push origin vX.Y.Z` (maintainer only).
-3. `.github/workflows/release.yml` verifies, builds `lingoflux-vX.Y.Z.zip` + `.sha256`, and publishes the GitHub
+3. `.github/workflows/release.yml` verifies, builds Chromium and unsigned interactive Safari preview ZIPs with separate SHA-256 files, and publishes the GitHub
    Release with notes grouped by label (`.github/release.yml`).
 
 Versions follow SemVer: breaking storage/permission changes → major, new features → minor, fixes → patch.
