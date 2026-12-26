@@ -264,6 +264,36 @@ its end-of-turn token (it writes a literal `<|im_end|>`; 64 of 712 items still l
 (Gemma 4 12B, MiLMMT-46 12B) do not fit in 8 GB and ran at about 16 tok/s; the community Seed-X-PPO 7B GGUF is
 broken (its `<vi>` tag splits into three tokens and output degenerates).
 
+### Apple Silicon (M2 Pro 32 GiB, Metal)
+
+Results on an Apple M2 Pro (12 CPU / 19 GPU cores, Metal 4, 32 GiB unified memory, macOS 26.7.5, `llama.cpp b12631`,
+2026-12-26). All eight models ran the same 712 items (46 crafted + 666 public) with 100% layer offload to `MTL0`,
+8 parallel streams, greedy decoding, and thinking switched off (`-c 32768` with `f16` KV for 2B–4B; `-c 16384` with
+`q8_0` KV for 7B–9B, marked `(*)`). All 5,696 outputs completed with zero errors, empty replies, or truncations.
+Memory is `llama-server` peak process RSS on unified memory (not directly comparable to discrete CUDA VRAM), and no
+independent human blind grade was run on the Mac outputs.
+
+| Model (GGUF)                 | RSS peak (MiB) | chars/s | 1-stream tok/s | COMET | X→vi COMET | chrF++ | spBLEU | Rubric          |
+| ---------------------------- | -------------- | ------- | -------------- | ----- | ---------- | ------ | ------ | --------------- |
+| Gemma 4 E2B Q4_K_M           | 3726.6         | 711     | 68.7           | 86.6  | 86.5       | 48.6   | 31.2   | 94.3% (166/176) |
+| Index-Translate 2B Q8_0      | 3325.5         | 624     | 69.2           | 87.9  | 87.4       | 49.0   | 31.7   | 92.6% (163/176) |
+| Index-Translate 2B Q4_K_M    | 2506.6         | 568     | 93.7           | 87.8  | 87.4       | 48.9   | 31.6   | 91.5% (161/176) |
+| TranslateGemma 4B Q4_K_M     | 5094.8         | 326     | 51.4           | 87.2  | 86.7       | 44.9   | 26.6   | 85.8% (151/176) |
+| Gemma 4 E4B Q4_K_M           | 5799.6         | 369     | 40.6           | 87.5  | 87.0       | 49.8   | 32.7   | 95.5% (168/176) |
+| Hy-MT2 7B Q4_K_M (\*)        | 6107.3         | 169     | 31.0           | 88.8  | 88.0       | 48.6   | 30.4   | 92.6% (163/176) |
+| Index-Nailong 9B Q4_K_M (\*) | 6655.5         | 172     | 28.5           | 88.6  | 88.0       | 50.7   | 33.3   | 97.2% (171/176) |
+| Qwen3.5 9B Q4_K_M (\*)       | 6707.7         | 162     | 27.9           | 87.6  | 87.2       | 48.5   | 31.0   | 93.2% (164/176) |
+
+`Gemma 4 E2B Q4_K_M` is fastest at 8 parallel streams (`711 chars/s`) and handles Vietnamese dialogue well (`73/75`),
+but drops HTML tags more often (`17/24` markup). `Index-Translate 2B Q4_K_M` has the smallest footprint (`2506.6 MiB`
+RSS) and fastest single-stream decoding (`93.7 tok/s`) while keeping HTML intact (`23/24`), though Vietnamese forms of
+address are weaker (`63/75`). `Index-Nailong 9B Q4_K_M` (Apache-2.0, `IndexTeam/Index-Nailong-9B`) leads overall
+chrF++ (`50.7`), spBLEU (`33.3`), and rubric (`171/176`), combining strong Vietnamese dialogue (`73/75`) and HTML
+preservation (`23/24`) at roughly 4× slower throughput than Gemma 4 E2B. `Gemma 4 E4B Q4_K_M` is the balanced
+mid-tier option (`369 chars/s`, `168/176` rubric, `73/75` dialogue), while `Hy-MT2 7B Q4_K_M` edges ahead on COMET
+(`88.8`) but drops technical terms (`12/16`, translating "service worker" literally). `Qwen3.5 9B Q4_K_M` scored
+`24/24` on markup but is slowest and weaker on dialogue (`66/75`).
+
 ## Notes
 
 - The bridge binds to 127.0.0.1 and sends no CORS headers, so web pages cannot read its replies; the extension's service
